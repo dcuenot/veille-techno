@@ -4,6 +4,10 @@ Alexa plays one <audio> clip of at most 240 s, so a journal is played as a
 sequence of chunks with a short gap between them. Cutting where the speaker
 pauses (the longest quiet run in the allowed window) hides that gap instead
 of landing mid-word every 230 s.
+
+The recording window is longer than the journal (it must cover the longest
+one), so the journal end is the longest clear pause in the last part of the
+recording; the last chunk stops there and always fades out.
 """
 from __future__ import annotations
 
@@ -19,6 +23,9 @@ FRAME_S = 0.05
 MIN_CHUNK_S = 150.0
 QUIET_RATIO = 0.3  # a frame is quiet below 30 % of the median level
 PCM_RATE = 8000
+END_SEARCH_RATIO = 0.2  # journal end is looked for in the last 20 % (hour: 560-700 s)
+END_MIN_PAUSE_S = 0.8  # longer than pauses between sentences (<= 0.6 s measured)
+FADE_S = 3
 
 
 def quiet_runs(levels: list[float], threshold: float) -> list[tuple[int, int]]:
@@ -36,6 +43,30 @@ def quiet_runs(levels: list[float], threshold: float) -> list[tuple[int, int]]:
     return runs
 
 
+def _threshold(levels: list[float], ratio: float) -> float:
+    return ratio * sorted(levels)[len(levels) // 2]
+
+
+def plan_end(
+    levels: list[float],
+    frame_s: float = FRAME_S,
+    search_ratio: float = END_SEARCH_RATIO,
+    min_pause_s: float = END_MIN_PAUSE_S,
+    ratio: float = QUIET_RATIO,
+) -> float | None:
+    """Time (s) where the journal ends, or None when no clear pause is found."""
+    if not levels:
+        return None
+    lo = round(len(levels) * (1 - search_ratio))
+    runs = [(max(a, lo), b) for a, b in quiet_runs(levels, _threshold(levels, ratio)) if b > lo]
+    if not runs:
+        return None
+    a, b = max(runs, key=lambda r: (r[1] - r[0], r[0]))
+    if (b - a) * frame_s < min_pause_s:
+        return None
+    return round((a + b) / 2 * frame_s, 3)
+
+
 def plan_cuts(
     levels: list[float],
     frame_s: float = FRAME_S,
@@ -46,8 +77,7 @@ def plan_cuts(
     """Cut times (s) so every chunk is <= max_s, each in the longest pause."""
     if not levels:
         return []
-    threshold = ratio * sorted(levels)[len(levels) // 2]
-    runs = quiet_runs(levels, threshold)
+    runs = quiet_runs(levels, _threshold(levels, ratio))
     duration = len(levels) * frame_s
     cuts: list[float] = []
     pos = 0.0
@@ -85,15 +115,23 @@ def split_at_pauses(
     run: Callable = subprocess.run,
     levels_of: Callable[[Path], list[float]] = _levels,
 ) -> list[Path]:
-    """Encode raw into Alexa chunks cut at pauses; return chunk paths in order."""
-    cuts = plan_cuts(levels_of(raw))
-    bounds = [0.0, *cuts]
+    """Encode raw into Alexa chunks cut at pauses; return chunk paths in order.
+
+    The last chunk stops at the detected journal end (or the recording end)
+    and fades out.
+    """
+    levels = levels_of(raw)
+    end = plan_end(levels) or round(len(levels) * FRAME_S, 3)
+    cuts = plan_cuts(levels[: round(end / FRAME_S)])
+    bounds = [0.0, *cuts, end]
     chunks: list[Path] = []
-    for i, start in enumerate(bounds):
+    for i, (start, stop) in enumerate(zip(bounds, bounds[1:])):
         chunk = raw.with_name(f"{raw.stem}.alexa-{i + 1}.mp3")
-        end = ["-to", f"{cuts[i]:.3f}"] if i < len(cuts) else []
-        cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-ss", f"{start:.3f}", *end,
-               "-map", "0:a", "-map_metadata", "-1", *ALEXA_ENCODE_ARGS, str(chunk)]
+        is_last = i == len(bounds) - 2
+        fade = ["-af", f"afade=t=out:st={max(stop - start - FADE_S, 0):.3f}:d={FADE_S}"] if is_last else []
+        cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(raw),
+               "-ss", f"{start:.3f}", "-to", f"{stop:.3f}",
+               "-map", "0:a", "-map_metadata", "-1", *fade, *ALEXA_ENCODE_ARGS, str(chunk)]
         result = run(cmd, capture_output=True, text=True, timeout=120)
         if result.returncode != 0:
             raise RuntimeError(f"ffmpeg split failed for chunk {i + 1}: {result.stderr}")

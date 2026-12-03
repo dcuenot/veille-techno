@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from src.radio.split import plan_cuts, quiet_runs, split_at_pauses
+from src.radio.split import FADE_S, plan_cuts, plan_end, quiet_runs, split_at_pauses
 
 LOUD, QUIET = 1.0, 0.05
 
@@ -44,10 +44,18 @@ def test_every_chunk_fits_alexa_limit():
     assert all(b - a <= 230 for a, b in zip(bounds, bounds[1:]))
 
 
-def test_split_at_pauses_encodes_each_segment_for_alexa(tmp_path: Path):
-    raw = tmp_path / "j.mp3"
-    calls = []
+def test_end_is_the_long_pause_where_the_journal_hands_over():
+    # Journal ends at 620 s (1 s pause); the next programme follows.
+    levels = _levels(700, {300: 1.5, 620: 1.0, 660: 0.3})
+    assert plan_end(levels, frame_s=0.05) == 620.5
 
+
+def test_end_keeps_everything_without_a_clear_pause():
+    levels = _levels(700, {600: 0.4, 650: 0.5})
+    assert plan_end(levels, frame_s=0.05) is None
+
+
+def _fake_run(calls):
     def run(cmd, **kwargs):
         calls.append(cmd)
         Path(cmd[-1]).write_bytes(b"x")
@@ -55,11 +63,33 @@ def test_split_at_pauses_encodes_each_segment_for_alexa(tmp_path: Path):
         class R:
             returncode = 0
         return R()
+    return run
 
-    chunks = split_at_pauses(raw, run=run, levels_of=lambda p: _levels(300, {200: 1.0}))
+
+def test_split_at_pauses_encodes_each_segment_for_alexa(tmp_path: Path):
+    calls = []
+    chunks = split_at_pauses(
+        tmp_path / "j.mp3", run=_fake_run(calls), levels_of=lambda p: _levels(300, {200: 1.0}),
+    )
 
     assert [c.name for c in chunks] == ["j.alexa-1.mp3", "j.alexa-2.mp3"]
     first, second = calls
     assert first[first.index("-ss") + 1] == "0.000" and first[first.index("-to") + 1] == "200.500"
-    assert second[second.index("-ss") + 1] == "200.500" and "-to" not in second
+    assert second[second.index("-ss") + 1] == "200.500"
+    assert second[second.index("-to") + 1] == "300.000"
     assert "16000" in first and "48k" in first
+    assert "-af" not in first
+
+
+def test_last_chunk_stops_at_the_journal_end_with_a_fade(tmp_path: Path):
+    calls = []
+    split_at_pauses(
+        tmp_path / "j.mp3", run=_fake_run(calls),
+        levels_of=lambda p: _levels(700, {200: 1.0, 400: 1.0, 620: 1.0}),
+    )
+
+    last = calls[-1]
+    start = float(last[last.index("-ss") + 1])
+    assert last[last.index("-to") + 1] == "620.500"
+    fade_start = 620.5 - start - FADE_S
+    assert last[last.index("-af") + 1] == f"afade=t=out:st={fade_start:.3f}:d={FADE_S}"
