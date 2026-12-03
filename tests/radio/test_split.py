@@ -1,0 +1,65 @@
+from pathlib import Path
+
+from src.radio.split import plan_cuts, quiet_runs, split_at_pauses
+
+LOUD, QUIET = 1.0, 0.05
+
+
+def _levels(seconds: float, pauses: dict[float, float], frame_s: float = 0.05) -> list[float]:
+    """Loud signal with quiet pauses {start_s: length_s}."""
+    spans = [(round(s / frame_s), round((s + ln) / frame_s)) for s, ln in pauses.items()]
+    return [
+        QUIET if any(a <= k < b for a, b in spans) else LOUD
+        for k in range(round(seconds / frame_s))
+    ]
+
+
+def test_quiet_runs_returns_start_and_end_frames():
+    assert quiet_runs([1, 0, 0, 1, 0], threshold=0.5) == [(1, 3), (4, 5)]
+
+
+def test_short_audio_is_not_cut():
+    assert plan_cuts(_levels(200, {}), frame_s=0.05) == []
+
+
+def test_cut_lands_in_the_longest_pause_of_the_window():
+    levels = _levels(400, {160: 0.3, 200: 0.9, 225: 0.4})
+    assert plan_cuts(levels, frame_s=0.05) == [200.45]
+
+
+def test_pauses_too_early_or_too_late_are_ignored():
+    # 100 s is below the 150 s minimum, 235 s above the 230 s Alexa cap.
+    levels = _levels(400, {100: 2.0, 235: 2.0, 180: 0.2})
+    assert plan_cuts(levels, frame_s=0.05) == [180.1]
+
+
+def test_without_any_pause_cut_at_the_maximum():
+    assert plan_cuts(_levels(300, {}), frame_s=0.05) == [230.0]
+
+
+def test_every_chunk_fits_alexa_limit():
+    levels = _levels(700, {170: 0.5, 390: 0.5, 600: 0.5})
+    cuts = plan_cuts(levels, frame_s=0.05)
+    bounds = [0.0, *cuts, 700.0]
+    assert all(b - a <= 230 for a, b in zip(bounds, bounds[1:]))
+
+
+def test_split_at_pauses_encodes_each_segment_for_alexa(tmp_path: Path):
+    raw = tmp_path / "j.mp3"
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        Path(cmd[-1]).write_bytes(b"x")
+
+        class R:
+            returncode = 0
+        return R()
+
+    chunks = split_at_pauses(raw, run=run, levels_of=lambda p: _levels(300, {200: 1.0}))
+
+    assert [c.name for c in chunks] == ["j.alexa-1.mp3", "j.alexa-2.mp3"]
+    first, second = calls
+    assert first[first.index("-ss") + 1] == "0.000" and first[first.index("-to") + 1] == "200.500"
+    assert second[second.index("-ss") + 1] == "200.500" and "-to" not in second
+    assert "16000" in first and "48k" in first

@@ -95,6 +95,7 @@ def chunk_ssml(ssml: str, max_chars: int = MAX_SSML_CHARS) -> list[str]:
 
 
 ALEXA_MAX_DURATION_S = 230  # Alexa <audio> limit is 240s, keep margin
+ALEXA_ENCODE_ARGS = ["-ac", "2", "-codec:a", "libmp3lame", "-b:a", "48k", "-ar", "16000"]
 
 
 def convert_for_alexa(mp3_path: Path) -> list[Path]:
@@ -105,8 +106,7 @@ def convert_for_alexa(mp3_path: Path) -> list[Path]:
     converted = mp3_path.with_suffix(".alexa.mp3")
     cmd = [
         "ffmpeg", "-y", "-i", str(mp3_path),
-        "-ac", "2", "-codec:a", "libmp3lame",
-        "-b:a", "48k", "-ar", "16000",
+        *ALEXA_ENCODE_ARGS,
         str(converted),
     ]
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)

@@ -1,7 +1,7 @@
 """Record franceinfo journals from the live stream and play the latest one.
 
 record_journal: ffmpeg grabs the live stream for one slot, the file is
-converted to Alexa chunks (48 kbps, 16 kHz, <= 230 s), uploaded to S3 and a
+cut into Alexa chunks at speech pauses (48 kbps, 16 kHz, <= 230 s), uploaded to S3 and a
 manifest is written. play_journal: plays the most recent manifest of the day
 on the Echo via <audio> tags, then fires DONE_EVENT so Home Assistant can
 chain the music.
@@ -15,9 +15,9 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from src.audio.polly import convert_for_alexa
 from src.publisher.s3 import PUBLIC_PREFIX, cleanup_s3, upload_to_s3
 from src.radio.slots import Slot, pick_latest
+from src.radio.split import split_at_pauses
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ def record_journal(
     bucket: str,
     stream_url: str = STREAM_URL,
     run: Callable = subprocess.run,
-    convert: Callable[[Path], list[Path]] = convert_for_alexa,
+    convert: Callable[[Path], list[Path]] = split_at_pauses,
     upload: Callable = upload_to_s3,
     cleanup: Callable = cleanup_s3,
     duration_of: Callable[[Path], float] = _duration,
