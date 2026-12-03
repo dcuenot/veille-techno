@@ -129,8 +129,10 @@ def split_at_pauses(
         chunk = raw.with_name(f"{raw.stem}.alexa-{i + 1}.mp3")
         is_last = i == len(bounds) - 2
         fade = ["-af", f"afade=t=out:st={max(stop - start - FADE_S, 0):.3f}:d={FADE_S}"] if is_last else []
-        cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(raw),
-               "-ss", f"{start:.3f}", "-to", f"{stop:.3f}",
+        # Input seeking: timestamps restart at 0 for each chunk (the fade
+        # offset is relative to the chunk, not to the raw recording).
+        cmd = ["ffmpeg", "-y", "-v", "error",
+               "-ss", f"{start:.3f}", "-to", f"{stop:.3f}", "-i", str(raw),
                "-map", "0:a", "-map_metadata", "-1", *fade, *ALEXA_ENCODE_ARGS, str(chunk)]
         result = run(cmd, capture_output=True, text=True, timeout=120)
         if result.returncode != 0:

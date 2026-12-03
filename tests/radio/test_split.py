@@ -79,6 +79,9 @@ def test_split_at_pauses_encodes_each_segment_for_alexa(tmp_path: Path):
     assert second[second.index("-to") + 1] == "300.000"
     assert "16000" in first and "48k" in first
     assert "-af" not in first
+    # Seek on the input: chunk timestamps restart at 0, so the fade lands at
+    # the end of the chunk and not at the same offset in the raw recording.
+    assert first.index("-ss") < first.index("-i") and first.index("-to") < first.index("-i")
 
 
 def test_last_chunk_stops_at_the_journal_end_with_a_fade(tmp_path: Path):
