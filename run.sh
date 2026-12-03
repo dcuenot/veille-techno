@@ -165,12 +165,23 @@ while read -r CMD; do
       echo "Received play command"
       cd /app && python3 -m src.orchestrator --play --config config/settings.yaml 2>&1
       ;;
+    radio_record)
+      # En arriere-plan : l'enregistrement dure 5 a 12 min et ne doit pas
+      # bloquer la lecture du journal precedent.
+      echo "Received radio_record command"
+      (cd /app && python3 -m src.orchestrator --radio-record --config config/settings.yaml 2>&1) &
+      ;;
+    radio_play:*)
+      ENTITIES="${CMD#radio_play:}"
+      echo "Received radio_play command for entities: ${ENTITIES}"
+      (cd /app && python3 -m src.orchestrator --radio-play --entities "${ENTITIES}" --config config/settings.yaml 2>&1) &
+      ;;
     prepare)
       echo "Received prepare command"
       cd /app && python3 -m src.orchestrator --prepare --config config/settings.yaml 2>&1
       ;;
     *)
-      echo "Unknown command: $CMD (valid: play, prepare)"
+      echo "Unknown command: $CMD (valid: play, prepare, radio_record, radio_play:<entities>)"
       ;;
   esac
 done

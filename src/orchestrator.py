@@ -7,7 +7,8 @@ from __future__ import annotations
 import argparse
 import logging
 import time
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -23,10 +24,13 @@ from src.editor.ssml import build_ssml
 from src.audio.polly import PollyTTS, convert_for_alexa
 from src.publisher.homeassistant import HomeAssistantPublisher
 from src.publisher.s3 import upload_to_s3, cleanup_s3
+from src.radio.journal import play_journal, record_journal
+from src.radio.slots import slot_for
 
 logger = logging.getLogger("veille_techno")
 
 MIN_ARTICLES = 5
+PARIS = ZoneInfo("Europe/Paris")
 
 
 def _get_mp3_duration(mp3_path: Path) -> float:
@@ -276,6 +280,45 @@ def run_dry_run(config_path: Path) -> None:
         logger.info("Dry run OK — all checks passed")
 
 
+def radio_record(config_path: Path) -> None:
+    """Record the franceinfo journal starting now (called at HH:59:50 / HH:29:50)."""
+    settings = load_config(config_path)
+    _setup_logging(settings)
+    now = datetime.now(PARIS)
+    slot = slot_for(now)
+    if slot is None:
+        logger.warning("No franceinfo journal starts around %s, nothing to record", now.strftime("%H:%M:%S"))
+        return
+    try:
+        record_journal(
+            slot,
+            now.date().isoformat(),
+            workdir=Path(settings.audio.output_dir) / "radio",
+            manifests_dir=Path(settings.publisher.ha_media_dir) / "radio",
+            bucket=settings.publisher.s3_bucket,
+        )
+    except Exception:
+        logger.error("Recording of journal %s failed", slot.name, exc_info=True)
+
+
+def radio_play(config_path: Path, entities: tuple[str, ...]) -> None:
+    """Play today's latest recorded journal on the given Echo entities."""
+    settings = load_config(config_path)
+    _setup_logging(settings)
+    publisher = HomeAssistantPublisher(
+        ha_media_dir=settings.publisher.ha_media_dir,
+        ha_url=settings.secrets.ha_url,
+        ha_token=settings.secrets.ha_token,
+        media_player_entities=entities,
+        s3_bucket=settings.publisher.s3_bucket,
+    )
+    play_journal(
+        Path(settings.publisher.ha_media_dir) / "radio",
+        datetime.now(PARIS).date().isoformat(),
+        publisher,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Veille Techno Briefing")
     parser.add_argument(
@@ -305,8 +348,23 @@ def main() -> None:
         default=None,
         help="Comma-separated media_player entity IDs (overrides config)",
     )
+    parser.add_argument(
+        "--radio-record",
+        action="store_true",
+        help="Record the franceinfo journal starting now",
+    )
+    parser.add_argument(
+        "--radio-play",
+        action="store_true",
+        help="Play today's latest recorded journal (needs --entities)",
+    )
     args = parser.parse_args()
-    if args.dry_run:
+    if args.radio_record:
+        radio_record(args.config)
+    elif args.radio_play:
+        entities = tuple(e.strip() for e in (args.entities or "").split(",") if e.strip())
+        radio_play(args.config, entities=entities)
+    elif args.dry_run:
         run_dry_run(args.config)
     elif args.play:
         entities = tuple(e.strip() for e in args.entities.split(",")) if args.entities else ()
