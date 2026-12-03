@@ -84,11 +84,24 @@ def test_split_at_pauses_encodes_each_segment_for_alexa(tmp_path: Path):
     assert first.index("-ss") < first.index("-i") and first.index("-to") < first.index("-i")
 
 
-def test_last_chunk_stops_at_the_journal_end_with_a_fade(tmp_path: Path):
+def test_by_default_last_chunk_keeps_the_whole_recording_with_a_fade(tmp_path: Path):
+    # End trimming cut an interview answer on 2026-12-03 15h: off by default.
     calls = []
     split_at_pauses(
         tmp_path / "j.mp3", run=_fake_run(calls),
         levels_of=lambda p: _levels(700, {200: 1.0, 400: 1.0, 620: 1.0}),
+    )
+
+    last = calls[-1]
+    assert last[last.index("-to") + 1] == "700.000"
+    assert "-af" in last
+
+
+def test_last_chunk_stops_at_the_journal_end_with_a_fade(tmp_path: Path):
+    calls = []
+    split_at_pauses(
+        tmp_path / "j.mp3", run=_fake_run(calls),
+        levels_of=lambda p: _levels(700, {200: 1.0, 400: 1.0, 620: 1.0}), trim_end=True,
     )
 
     last = calls[-1]

@@ -114,14 +114,16 @@ def split_at_pauses(
     raw: Path,
     run: Callable = subprocess.run,
     levels_of: Callable[[Path], list[float]] = _levels,
+    trim_end: bool = False,
 ) -> list[Path]:
     """Encode raw into Alexa chunks cut at pauses; return chunk paths in order.
 
-    The last chunk stops at the detected journal end (or the recording end)
-    and fades out.
+    The last chunk fades out. With trim_end it stops at the detected journal
+    end; off by default since it cut an interview answer (2026-12-03 15h).
     """
     levels = levels_of(raw)
-    end = plan_end(levels) or round(len(levels) * FRAME_S, 3)
+    full = round(len(levels) * FRAME_S, 3)
+    end = (plan_end(levels) or full) if trim_end else full
     cuts = plan_cuts(levels[: round(end / FRAME_S)])
     bounds = [0.0, *cuts, end]
     chunks: list[Path] = []
