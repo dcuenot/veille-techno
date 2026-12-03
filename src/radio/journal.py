@@ -16,13 +16,13 @@ from pathlib import Path
 from typing import Callable
 
 from src.audio.polly import convert_for_alexa
-from src.publisher.s3 import cleanup_s3, upload_to_s3
+from src.publisher.s3 import PUBLIC_PREFIX, cleanup_s3, upload_to_s3
 from src.radio.slots import Slot, pick_latest
 
 logger = logging.getLogger(__name__)
 
 STREAM_URL = "https://icecast.radiofrance.fr/franceinfo-midfi.mp3"
-S3_PREFIX = "radio/"
+S3_PREFIX = f"{PUBLIC_PREFIX}radio/"
 S3_KEEP = 30
 DONE_EVENT = "radio_journal_done"
 PLAYBACK_MARGIN_S = 2

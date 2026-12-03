@@ -33,8 +33,8 @@ def test_record_journal_writes_a_manifest_with_uploaded_chunks(tmp_path: Path):
     assert manifest.name == "2026-12-03_0730.json"
     assert data["name"] == "2026-12-03_0730"
     assert [c["url"] for c in data["chunks"]] == [
-        "https://s3/radio/2026-12-03_0730-1.mp3",
-        "https://s3/radio/2026-12-03_0730-2.mp3",
+        "https://s3/veille-techno/radio/2026-12-03_0730-1.mp3",
+        "https://s3/veille-techno/radio/2026-12-03_0730-2.mp3",
     ]
     assert all(c["duration"] == 160.0 for c in data["chunks"])
     ffmpeg = run.call_args[0][0]
