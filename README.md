@@ -35,7 +35,8 @@ git clone <repo-url> veille_techno
 | `owm_api_key` | Cle OpenWeatherMap (gratuit) |
 | `weather_city` / `weather_lat` / `weather_lon` | Localisation meteo |
 | `s3_bucket` | Bucket S3 pour heberger les MP3 |
-| `polly_voice` | Voix Polly (defaut: Lea) |
+| `polly_voice` | Voix Polly (defaut: Lea), secours si Voxtral ne repond pas |
+| `voxtral_url` | Serveur Voxtral auto-heberge (ex. `http://100.x.y.z:8808`), vide = Polly |
 | `editor_model` | Modele Claude (defaut: claude-haiku-4-5-20251001) |
 | `max_general_news` / `max_tech_news` | Nombre de news par categorie |
 
@@ -46,6 +47,7 @@ L'add-on ecoute les commandes via `hassio.addon_stdin` :
 | Commande | Description |
 |----------|-------------|
 | `prepare` | Collecte les news, genere le briefing audio, upload sur S3 |
+| `prepare:<minutes>` | Idem, avec le temps maximal laisse a Voxtral avant secours Polly |
 | `play` | Joue le briefing sur les entites configurees |
 | `play:entity1,entity2` | Joue sur des entites specifiques (override config) |
 

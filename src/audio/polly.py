@@ -104,8 +104,11 @@ def convert_for_alexa(mp3_path: Path) -> list[Path]:
 
     # First convert to Alexa format
     converted = mp3_path.with_suffix(".alexa.mp3")
+    # Voxtral (WAV) comes out much quieter than Polly.
+    loudness = ["-af", "loudnorm=I=-16:TP=-1.5"] if mp3_path.suffix == ".wav" else []
     cmd = [
         "ffmpeg", "-y", "-i", str(mp3_path),
+        *loudness,
         *ALEXA_ENCODE_ARGS,
         str(converted),
     ]

@@ -2,7 +2,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
-from src.orchestrator import run_pipeline, run_dry_run, play_briefing, collect_all, _build_sources
+from src.orchestrator import run_pipeline, run_dry_run, play_briefing, collect_all, _build_sources, synthesize_briefing
+from src.audio.voxtral import VoxtralUnavailable
 
 
 @patch("src.orchestrator._get_mp3_duration", return_value=120.0)
@@ -314,3 +315,34 @@ def test_build_sources_all_types(tmp_path):
     sources = _build_sources(settings)
     # unknown type is skipped, 3 valid sources built
     assert len(sources) == 3
+
+
+def _audio_settings(tmp_path, url):
+    return MagicMock(audio=MagicMock(voice="Lea", output_dir=str(tmp_path),
+                                     voxtral_url=url, voxtral_voice="fr_female"))
+
+
+@patch("src.orchestrator.PollyTTS")
+@patch("src.orchestrator.VoxtralTTS")
+def test_briefing_uses_voxtral_when_configured(voxtral_cls, polly_cls, tmp_path):
+    voxtral_cls.return_value.synthesize.return_value = tmp_path / "b.wav"
+    path = synthesize_briefing(_audio_settings(tmp_path, "http://vps"), [], "<speak/>", "b", 600)
+    assert path == tmp_path / "b.wav"
+    polly_cls.assert_not_called()
+
+
+@patch("src.orchestrator.PollyTTS")
+@patch("src.orchestrator.VoxtralTTS")
+def test_briefing_falls_back_to_polly(voxtral_cls, polly_cls, tmp_path):
+    voxtral_cls.return_value.synthesize.side_effect = VoxtralUnavailable("down")
+    polly_cls.return_value.synthesize.return_value = tmp_path / "b.mp3"
+    path = synthesize_briefing(_audio_settings(tmp_path, "http://vps"), [], "<speak/>", "b", 600)
+    assert path == tmp_path / "b.mp3"
+
+
+@patch("src.orchestrator.PollyTTS")
+@patch("src.orchestrator.VoxtralTTS")
+def test_briefing_uses_polly_without_a_voxtral_server(voxtral_cls, polly_cls, tmp_path):
+    synthesize_briefing(_audio_settings(tmp_path, ""), [], "<speak/>", "b", 600)
+    voxtral_cls.assert_not_called()
+    polly_cls.return_value.synthesize.assert_called_once()
