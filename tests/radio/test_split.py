@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from src.radio.split import FADE_S, plan_cuts, plan_end, quiet_runs, split_at_pauses
+from src.radio.split import FADE_S, GAIN_FILTER, plan_cuts, plan_end, quiet_runs, split_at_pauses
 
 LOUD, QUIET = 1.0, 0.05
 
@@ -78,7 +78,7 @@ def test_split_at_pauses_encodes_each_segment_for_alexa(tmp_path: Path):
     assert second[second.index("-ss") + 1] == "200.500"
     assert second[second.index("-to") + 1] == "300.000"
     assert "16000" in first and "48k" in first
-    assert "-af" not in first
+    assert first[first.index("-af") + 1] == GAIN_FILTER
     # Seek on the input: chunk timestamps restart at 0, so the fade lands at
     # the end of the chunk and not at the same offset in the raw recording.
     assert first.index("-ss") < first.index("-i") and first.index("-to") < first.index("-i")
@@ -94,7 +94,7 @@ def test_by_default_last_chunk_keeps_the_whole_recording_with_a_fade(tmp_path: P
 
     last = calls[-1]
     assert last[last.index("-to") + 1] == "700.000"
-    assert "-af" in last
+    assert "afade" in last[last.index("-af") + 1]
 
 
 def test_last_chunk_stops_at_the_journal_end_with_a_fade(tmp_path: Path):
@@ -108,4 +108,4 @@ def test_last_chunk_stops_at_the_journal_end_with_a_fade(tmp_path: Path):
     start = float(last[last.index("-ss") + 1])
     assert last[last.index("-to") + 1] == "620.500"
     fade_start = 620.5 - start - FADE_S
-    assert last[last.index("-af") + 1] == f"afade=t=out:st={fade_start:.3f}:d={FADE_S}"
+    assert last[last.index("-af") + 1] == f"{GAIN_FILTER},afade=t=out:st={fade_start:.3f}:d={FADE_S}"

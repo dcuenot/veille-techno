@@ -26,6 +26,9 @@ PCM_RATE = 8000
 END_SEARCH_RATIO = 0.2  # journal end is looked for in the last 20 % (hour: 560-700 s)
 END_MIN_PAUSE_S = 0.8  # longer than pauses between sentences (<= 0.6 s measured)
 FADE_S = 3
+# The franceinfo stream plays quieter than the briefing (about -19 LUFS against
+# -17): add gain, with a limiter holding peaks at -1.5 dBFS.
+GAIN_FILTER = "volume=4dB,alimiter=limit=0.84:level=false"
 
 
 def quiet_runs(levels: list[float], threshold: float) -> list[tuple[int, int]]:
@@ -130,12 +133,14 @@ def split_at_pauses(
     for i, (start, stop) in enumerate(zip(bounds, bounds[1:])):
         chunk = raw.with_name(f"{raw.stem}.alexa-{i + 1}.mp3")
         is_last = i == len(bounds) - 2
-        fade = ["-af", f"afade=t=out:st={max(stop - start - FADE_S, 0):.3f}:d={FADE_S}"] if is_last else []
+        filters = GAIN_FILTER
+        if is_last:
+            filters += f",afade=t=out:st={max(stop - start - FADE_S, 0):.3f}:d={FADE_S}"
         # Input seeking: timestamps restart at 0 for each chunk (the fade
         # offset is relative to the chunk, not to the raw recording).
         cmd = ["ffmpeg", "-y", "-v", "error",
                "-ss", f"{start:.3f}", "-to", f"{stop:.3f}", "-i", str(raw),
-               "-map", "0:a", "-map_metadata", "-1", *fade, *ALEXA_ENCODE_ARGS, str(chunk)]
+               "-map", "0:a", "-map_metadata", "-1", "-af", filters, *ALEXA_ENCODE_ARGS, str(chunk)]
         result = run(cmd, capture_output=True, text=True, timeout=120)
         if result.returncode != 0:
             raise RuntimeError(f"ffmpeg split failed for chunk {i + 1}: {result.stderr}")
