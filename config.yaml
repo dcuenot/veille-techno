@@ -1,6 +1,6 @@
 name: "Veille Techno"
 description: "Briefing matinal audio automatise — collecte de news, editorialisation par IA, synthese vocale, diffusion sur Echo via Home Assistant."
-version: "1.2.0"
+version: "1.3.0"
 slug: "veille_techno"
 url: "https://github.com/tmp/veille-techno"
 arch:
@@ -21,6 +21,7 @@ options:
   aws_default_region: "eu-west-3"
   owm_api_key: ""
   polly_voice: "Lea"
+  voxtral_url: ""
   weather_city: "Fontenay-sous-Bois"
   weather_lat: 48.8566
   weather_lon: 2.4739
@@ -37,6 +38,7 @@ schema:
   aws_default_region: str
   owm_api_key: password
   polly_voice: str
+  voxtral_url: "str?"
   weather_city: str
   weather_lat: float
   weather_lon: float

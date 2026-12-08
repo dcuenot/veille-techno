@@ -29,6 +29,8 @@ class AudioConfig:
     voice: str
     output_dir: str
     retention_days: int
+    voxtral_url: str = ""
+    voxtral_voice: str = "fr_female"
 
 
 @dataclass(frozen=True)

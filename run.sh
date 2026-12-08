@@ -23,6 +23,7 @@ export HA_TOKEN="${SUPERVISOR_TOKEN}"
 
 # Generate settings.yaml from add-on options
 POLLY_VOICE=$(jq -r '.polly_voice' "$OPTIONS_FILE")
+VOXTRAL_URL=$(jq -r '.voxtral_url // ""' "$OPTIONS_FILE")
 WEATHER_CITY=$(jq -r '.weather_city' "$OPTIONS_FILE")
 WEATHER_LAT=$(jq -r '.weather_lat' "$OPTIONS_FILE")
 WEATHER_LON=$(jq -r '.weather_lon' "$OPTIONS_FILE")
@@ -50,6 +51,8 @@ editor:
 audio:
   engine: "polly"
   voice: "${POLLY_VOICE}"
+  voxtral_url: "${VOXTRAL_URL}"
+  voxtral_voice: "fr_female"
   output_dir: "/app/output"
   retention_days: 7
 
@@ -176,9 +179,13 @@ while read -r CMD; do
       echo "Received radio_play command for entities: ${ENTITIES}"
       (cd /app && python3 -m src.orchestrator --radio-play --entities "${ENTITIES}" --config config/settings.yaml 2>&1) &
       ;;
-    prepare)
+    prepare|prepare:*)
+      # En arriere-plan : la synthese Voxtral prend 35 a 50 min et ne doit pas
+      # bloquer les autres commandes. "prepare:<minutes>" borne le temps alloue.
+      BUDGET="${CMD#prepare}"
+      BUDGET="${BUDGET#:}"
       echo "Received prepare command"
-      cd /app && python3 -m src.orchestrator --prepare --config config/settings.yaml 2>&1
+      (cd /app && python3 -m src.orchestrator --prepare --budget-minutes "${BUDGET:-75}" --config config/settings.yaml 2>&1) &
       ;;
     *)
       echo "Unknown command: $CMD (valid: play, prepare, radio_record, radio_play:<entities>)"

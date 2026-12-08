@@ -22,6 +22,7 @@ from src.weather.forecast import fetch_weather
 from src.editor.briefing import generate_briefing
 from src.editor.ssml import build_ssml
 from src.audio.polly import PollyTTS, convert_for_alexa
+from src.audio.voxtral import VoxtralTTS, VoxtralUnavailable
 from src.publisher.homeassistant import HomeAssistantPublisher
 from src.publisher.s3 import upload_to_s3, cleanup_s3
 from src.radio.journal import play_journal, record_journal
@@ -31,6 +32,7 @@ logger = logging.getLogger("veille_techno")
 
 MIN_ARTICLES = 5
 PARIS = ZoneInfo("Europe/Paris")
+DEFAULT_BUDGET_MIN = 75
 
 
 def _get_mp3_duration(mp3_path: Path) -> float:
@@ -100,7 +102,18 @@ def collect_all(sources: list[Source]) -> list[Article]:
     return deduped
 
 
-def run_pipeline(config_path: Path) -> None:
+def synthesize_briefing(settings: Settings, segments: list, ssml: str, name: str, budget_s: float) -> Path:
+    """Voxtral on the VPS when configured, Polly otherwise or as a fallback."""
+    if settings.audio.voxtral_url:
+        engine = VoxtralTTS(settings.audio.voxtral_url, settings.audio.voxtral_voice, settings.audio.output_dir)
+        try:
+            return engine.synthesize(segments, name, budget_s)
+        except VoxtralUnavailable as error:
+            logger.warning("Voxtral unavailable, falling back to Polly: %s", error)
+    return PollyTTS(voice=settings.audio.voice, output_dir=settings.audio.output_dir).synthesize(ssml, name)
+
+
+def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> None:
     """Execute the full briefing pipeline."""
     settings = load_config(config_path)
     _setup_logging(settings)
@@ -158,14 +171,15 @@ def run_pipeline(config_path: Path) -> None:
         ssml_path.write_text(ssml, encoding="utf-8")
         logger.info("SSML saved to %s (%d chars)", ssml_path, len(ssml))
 
-        tts = PollyTTS(voice=settings.audio.voice, output_dir=settings.audio.output_dir)
         today = date.today().isoformat()
-        mp3_path = tts.synthesize(ssml, f"briefing-{today}")
+        mp3_path = synthesize_briefing(settings, segments, ssml, f"briefing-{today}", budget_min * 60)
         logger.info("Audio synthesized in %.1fs", time.monotonic() - start)
 
         logger.info("Step 5: Converting for Alexa...")
         start = time.monotonic()
         alexa_chunks = convert_for_alexa(mp3_path)
+        if mp3_path.suffix == ".wav":
+            mp3_path.unlink(missing_ok=True)
         total_duration = sum(_get_mp3_duration(p) for p in alexa_chunks)
         logger.info("Converted in %.1fs (%d chunk(s), %.0fs total)", time.monotonic() - start, len(alexa_chunks), total_duration)
 
@@ -343,6 +357,12 @@ def main() -> None:
         help="Play the latest saved briefing via TTS",
     )
     parser.add_argument(
+        "--budget-minutes",
+        type=float,
+        default=DEFAULT_BUDGET_MIN,
+        help="Time allowed to Voxtral before falling back to Polly",
+    )
+    parser.add_argument(
         "--entities",
         type=str,
         default=None,
@@ -370,7 +390,7 @@ def main() -> None:
         entities = tuple(e.strip() for e in args.entities.split(",")) if args.entities else ()
         play_briefing(args.config, entities=entities)
     elif args.prepare:
-        run_pipeline(args.config)
+        run_pipeline(args.config, budget_min=args.budget_minutes)
     else:
         run_pipeline(args.config)
 
