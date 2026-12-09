@@ -14,7 +14,7 @@ import time
 from urllib.parse import urlsplit, urlunsplit
 import wave
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 import requests
 
@@ -32,39 +32,52 @@ SPEECH_THRESHOLD = 0.1  # share of the clip peak below which audio is trimmed no
 CLIP_MARGIN_S = 0.1
 MAX_ATTEMPTS = 3
 CHECK_PORT = 8809  # whisper server next to the voice server
-MIN_WORD_SIMILARITY = 0.7
-SAME_WORD = 0.6  # spelling similarity above which the checker is taken to mean the same word
-SWALLOWED_WORDS = 2
+MIN_BLOCK = 4  # letters in a row to count as a real match
+MIN_SIMILARITY = 0.8
+MIN_EXTRA = 3  # letters heard outside the sentence before they are cut off
+MAX_MISSING = 8  # letters of the sentence that may be missing at either end
+SNAP_S = 0.3  # a cut moves to the quietest point this close to the checker's timestamp
 
 
 class VoxtralUnavailable(RuntimeError):
     """The server cannot deliver the briefing in time."""
 
 
-def _words(text: str) -> list[str]:
-    return re.findall(r"\w+", text.lower())
+class Match(NamedTuple):
+    ok: bool
+    start: float | None = None  # where the sentence starts, when something precedes it
+    end: float | None = None  # where it ends, when something follows it
 
 
-def _align(expected: list[str], got: list[str]) -> list[str]:
-    """Replace each heard word by the expected word it is most likely a misspelling of."""
-    aligned = []
-    for word in got:
-        close = difflib.get_close_matches(word, expected, n=1, cutoff=SAME_WORD)
-        aligned.append(close[0] if close else word)
-    return aligned
+def _squash(text: str) -> str:
+    return "".join(re.findall(r"\w", text.lower()))
 
 
-def reads_as(text: str, heard: str) -> bool:
-    """True when the transcript matches the text, with no stray or swallowed words at the ends."""
-    expected, got = _words(text), _align(_words(text), _words(heard))
-    matcher = difflib.SequenceMatcher(None, expected, got, autojunk=False)
-    if matcher.ratio() < MIN_WORD_SIMILARITY:
-        return False
-    ops = matcher.get_opcodes()
-    for tag, i1, i2, j1, j2 in (ops[0], ops[-1]):
-        if tag == "insert" or (tag == "delete" and i2 - i1 >= SWALLOWED_WORDS):
-            return False
-    return True
+def match_speech(text: str, tokens: list[tuple[str, float, float]]) -> Match:
+    """Locate the sentence inside what the checker heard, letter by letter."""
+    expected = _squash(text)
+    heard, owner = "", []
+    for index, (token, _, _) in enumerate(tokens):
+        letters = _squash(token)
+        heard += letters
+        owner += [index] * len(letters)
+    matcher = difflib.SequenceMatcher(None, expected, heard, autojunk=False)
+    blocks = [m for m in matcher.get_matching_blocks() if m.size >= min(MIN_BLOCK, len(expected))]
+    if not blocks:
+        return Match(False)
+    first, last = blocks[0], blocks[-1]
+    head_missing = first.a - first.b
+    tail_expected = len(expected) - (last.a + last.size)
+    tail_missing = tail_expected - (len(heard) - (last.b + last.size))
+    start = max(first.b - first.a, 0)
+    end = min(last.b + last.size + tail_expected, len(heard))
+    body = difflib.SequenceMatcher(None, expected, heard[start:end], autojunk=False)
+    ok = body.ratio() >= MIN_SIMILARITY and max(head_missing, tail_missing) <= MAX_MISSING
+    return Match(
+        ok,
+        tokens[owner[start]][1] if start >= MIN_EXTRA else None,
+        tokens[owner[end - 1]][2] if len(heard) - end >= MIN_EXTRA else None,
+    )
 
 
 def check_url(url: str) -> str:
@@ -73,8 +86,8 @@ def check_url(url: str) -> str:
     return urlunsplit((parts.scheme, f"{parts.hostname}:{CHECK_PORT}", "", "", ""))
 
 
-def transcriber(url: str) -> Callable[[bytes], str]:
-    def transcribe(wav: bytes) -> str:
+def transcriber(url: str) -> Callable[[bytes], list[tuple[str, float, float]]]:
+    def transcribe(wav: bytes) -> list[tuple[str, float, float]]:
         response = requests.post(
             f"{url.rstrip('/')}/inference",
             files={"file": ("clip.wav", wav, "audio/wav")},
@@ -82,7 +95,10 @@ def transcriber(url: str) -> Callable[[bytes], str]:
             timeout=(10, 60),
         )
         response.raise_for_status()
-        return response.json()["text"]
+        return [
+            (token["text"], token["t0"] / 1000, token["t1"] / 1000)
+            for segment in response.json()["segments"] for token in segment["tokens"]
+        ]
     return transcribe
 
 
@@ -141,6 +157,15 @@ def _trim(samples: array.array, rate: int) -> array.array:
     return samples[max(loud[0] - margin, 0):loud[-1] + margin + 1]
 
 
+def _snap(samples: array.array, rate: int, seconds: float) -> int:
+    """Quietest 20 ms near the given time, closest first, as a sample index."""
+    frame = int(0.02 * rate)
+    target = min(int(seconds * rate), len(samples))
+    low, high = max(target - int(SNAP_S * rate), 0), min(target + int(SNAP_S * rate), len(samples))
+    starts = range(low, max(high - frame, low) + 1, frame)
+    return min(starts, key=lambda i: (sum(abs(x) for x in samples[i:i + frame]), abs(i - target)), default=target)
+
+
 class VoxtralTTS:
     def __init__(
         self,
@@ -149,7 +174,7 @@ class VoxtralTTS:
         output_dir: str | Path,
         fetch: Callable[[str, str, str], bytes] = fetch_speech,
         clock: Callable[[], float] = time.monotonic,
-        transcribe: Callable[[bytes], str] | None = None,
+        transcribe: Callable[[bytes], list] | None = None,
     ) -> None:
         self.url = url
         self.voice = voice
@@ -157,7 +182,6 @@ class VoxtralTTS:
         self.fetch = fetch
         self.clock = clock
         self.transcribe = transcribe
-        self.last_heard = ""
 
     def _clip(self, text: str):
         """Best of up to MAX_ATTEMPTS clips: reads as its text, not too long, then shortest."""
@@ -168,30 +192,33 @@ class VoxtralTTS:
             with wave.open(io.BytesIO(raw)) as clip:
                 params = clip.getparams()
                 samples = array.array("h", clip.readframes(clip.getnframes()))
-            samples = _trim(samples, params.framerate)
-            too_long = len(samples) / params.framerate > limit_s
-            ok = self._reads_well(text, raw)
-            rank = (not ok, too_long, len(samples))
+            match, heard = self._check(text, raw)
+            rate = params.framerate
+            end = _snap(samples, rate, match.end) if match.end is not None else len(samples)
+            start = _snap(samples, rate, match.start) if match.start is not None else 0
+            samples = _trim(samples[start:end], rate)
+            too_long = len(samples) / rate > limit_s
+            rank = (not match.ok, too_long, len(samples))
             if best is None or rank < best[0]:
                 best = (rank, params, samples)
-            if ok and not too_long:
+            if match.ok and not too_long:
                 break
             logger.warning("Clip of %.1fs rejected (reads well: %s, too long: %s), attempt %d: %r",
-                           len(samples) / params.framerate, ok, too_long, attempt + 1, self.last_heard)
+                           len(samples) / rate, match.ok, too_long, attempt + 1, heard)
         _, params, samples = best
         return params, samples[: int(limit_s * params.framerate)]
 
-    def _reads_well(self, text: str, wav: bytes) -> bool:
+    def _check(self, text: str, wav: bytes) -> tuple[Match, str]:
         """Whisper check; an unreachable checker never stops the briefing."""
         if self.transcribe is None:
-            return True
+            return Match(True), ""
         try:
-            self.last_heard = self.transcribe(wav)
-            return reads_as(text, self.last_heard)
+            tokens = self.transcribe(wav)
+            return match_speech(text, tokens), "".join(token for token, _, _ in tokens)
         except (OSError, ValueError, KeyError, requests.RequestException) as error:
             logger.warning("Clip checker unavailable, going on without it: %s", error)
             self.transcribe = None
-            return True
+            return Match(True), ""
 
     def synthesize(self, segments: list[BriefingSegment], filename: str, budget_s: float) -> Path:
         plan = speech_plan(segments)

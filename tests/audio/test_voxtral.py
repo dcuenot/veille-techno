@@ -138,43 +138,65 @@ def test_a_clip_still_too_long_after_retries_is_cut_to_its_expected_length(tmp_p
 TEXT = "Une phrase de taille normale pour le test."
 
 
-def test_a_spurious_word_after_the_sentence_is_rejected():
-    assert not voxtral.reads_as(TEXT, "Une phrase de taille normale pour le test. Resto ?")
+def _tokens(heard: str, step: float = 0.2):
+    """Whisper-like tokens: one per word, `step` seconds each."""
+    return [(" " + w, i * step, (i + 1) * step) for i, w in enumerate(heard.split())]
 
 
-def test_a_spurious_word_before_the_sentence_is_rejected():
-    assert not voxtral.reads_as(TEXT, "Alors, une phrase de taille normale pour le test.")
+def test_a_faithful_clip_needs_no_cut():
+    match = voxtral.match_speech(TEXT, _tokens(TEXT))
+    assert match.ok and match.start is None and match.end is None
+
+
+def test_babble_before_the_sentence_is_located():
+    match = voxtral.match_speech(TEXT, _tokens("dissonne les filles. " + TEXT))
+    assert match.ok and match.start == pytest.approx(0.6) and match.end is None
+
+
+def test_a_stray_word_after_the_sentence_is_located():
+    match = voxtral.match_speech(TEXT, _tokens(TEXT + " Ouf !"))
+    assert match.ok and match.end == pytest.approx(1.6)
 
 
 def test_swallowed_first_words_are_rejected():
-    assert not voxtral.reads_as(TEXT, "de taille normale pour le test.")
+    assert not voxtral.match_speech(TEXT, _tokens("normale pour le test.")).ok
 
 
-def test_a_one_word_misspelling_by_the_checker_is_accepted():
-    assert voxtral.reads_as(TEXT, "Une phrase de taille normal pour le test.")
-    assert voxtral.reads_as("Ses opposants sont sous le choc.", "Ces opposants sont sous le choc.")
+def test_unrelated_speech_is_rejected():
+    assert not voxtral.match_speech(TEXT, _tokens("tout autre chose ici")).ok
 
 
-def test_numbers_and_punctuation_do_not_matter():
-    assert voxtral.reads_as("Le 49.3 est passé, hier soir.", "le 49.3 est passé hier soir")
+def test_spelling_of_names_spaces_and_numbers_does_not_matter():
+    text = "TeamViewer et Ulrich Zygmunt sont notés 10 sur 10 depuis le 49.3."
+    heard = "Team Viewer et Ulrich Sigmund sont notés 10 sur 10 depuis le 49,3."
+    match = voxtral.match_speech(text, _tokens(heard))
+    assert match.ok and match.start is None and match.end is None
 
 
-def test_the_clip_that_reads_as_its_text_wins_over_a_noisy_one(tmp_path: Path):
-    heard = iter(["Une phrase de taille normale pour le test. Resto ?", TEXT])
+def test_the_babble_is_cut_off_the_clip_without_asking_again(tmp_path: Path):
+    calls: list[str] = []
+
+    def fetch(*_):
+        calls.append("x")
+        return _wav(3.0)
+
+    engine = voxtral.VoxtralTTS(
+        "http://vps", "fr_female", tmp_path, fetch=fetch,
+        transcribe=lambda wav: _tokens("dissonne les filles. " + TEXT, step=0.25),
+    )
+    path = engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600)
+    assert len(calls) == 1
+    assert _seconds(path) == pytest.approx(3.0 - 0.75 + voxtral.SEGMENT_PAUSE_S, abs=0.35)
+
+
+def test_the_clip_that_reads_as_its_text_wins(tmp_path: Path):
+    heard = iter([_tokens("tout autre chose ici"), _tokens(TEXT)])
     clips = iter([_wav(2.0), _wav(2.5)])
     engine = voxtral.VoxtralTTS(
         "http://vps", "fr_female", tmp_path, fetch=lambda *_: next(clips), transcribe=lambda wav: next(heard),
     )
     path = engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600)
     assert _seconds(path) == pytest.approx(2.5 + voxtral.SEGMENT_PAUSE_S, abs=0.05)
-
-
-def test_when_no_attempt_reads_well_the_best_one_is_kept(tmp_path: Path):
-    engine = voxtral.VoxtralTTS(
-        "http://vps", "fr_female", tmp_path, fetch=lambda *_: _wav(2.0), transcribe=lambda wav: "tout autre chose",
-    )
-    path = engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600)
-    assert _seconds(path) == pytest.approx(2.0 + voxtral.SEGMENT_PAUSE_S, abs=0.05)
 
 
 def test_an_unreachable_checker_does_not_stop_the_briefing(tmp_path: Path):
@@ -188,15 +210,3 @@ def test_an_unreachable_checker_does_not_stop_the_briefing(tmp_path: Path):
 
 def test_checker_url_follows_the_voice_server_host():
     assert voxtral.check_url("http://100.95.83.123:8808") == "http://100.95.83.123:8809"
-
-
-def test_misspelled_proper_names_by_the_checker_are_accepted():
-    text = "Le candidat de l'AFD, Ulrich Zygmunt, a été élu à la tête du Land de Saxe-Anhalt."
-    heard = "Le candidat de l'AFD, Ulrich Sigmund, a été élu à la tête du Land de Sachsen-Halt."
-    assert voxtral.reads_as(text, heard)
-
-
-def test_a_wrong_word_in_the_middle_is_tolerated_but_a_stray_word_at_the_end_is_not():
-    text = "Le gouvernement britannique vient d'annoncer l'interdiction des réseaux sociaux pour les moins de seize ans."
-    assert voxtral.reads_as(text, text.replace("gouvernement", "gouvernance"))
-    assert not voxtral.reads_as(text, text + " Ouf !")
