@@ -39,11 +39,13 @@ class _Clock:
 def test_segments_are_spoken_sentence_by_sentence_with_pauses():
     plan = voxtral.speech_plan(SEGMENTS)
     assert [text for text, _ in plan] == [
-        "Bonjour.", "Voici le brief.", "Premier sujet.", "Second sujet.", "Bonne journee."]
-    pauses = [pause for _, pause in plan]
-    assert pauses[0] == voxtral.SENTENCE_PAUSE_S
-    assert pauses[1] == voxtral.SEGMENT_PAUSE_S
-    assert pauses[3] == voxtral.SEGMENT_PAUSE_S
+        "Bonjour. Voici le brief.", "Premier sujet.", "Second sujet.", "Bonne journee."]
+    assert all(pause == voxtral.SEGMENT_PAUSE_S for _, pause in plan)
+
+
+def test_long_sentences_stay_separate_with_a_short_pause_between():
+    plan = voxtral.speech_plan([BriefingSegment("a", "Une premiere phrase assez longue pour rester seule. Une seconde phrase tout aussi longue que la premiere.")])
+    assert [pause for _, pause in plan] == [voxtral.SENTENCE_PAUSE_S, voxtral.SEGMENT_PAUSE_S]
 
 
 def test_audio_is_assembled_with_the_pauses(tmp_path: Path):
@@ -51,7 +53,7 @@ def test_audio_is_assembled_with_the_pauses(tmp_path: Path):
     path = engine.synthesize(SEGMENTS, "briefing-test", budget_s=3600)
     with wave.open(str(path)) as audio:
         seconds = audio.getnframes() / audio.getframerate()
-    expected = 5 + sum(pause for _, pause in voxtral.speech_plan(SEGMENTS))
+    expected = 4 + sum(pause for _, pause in voxtral.speech_plan(SEGMENTS))
     assert seconds == pytest.approx(expected, abs=0.01)
 
 
@@ -78,3 +80,123 @@ def test_server_errors_are_reported_as_unavailable(tmp_path: Path):
     engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=broken)
     with pytest.raises(voxtral.VoxtralUnavailable):
         engine.synthesize(SEGMENTS, "briefing-test", budget_s=3600)
+
+
+def _tone(seconds: float, lead: float = 0.0, tail: float = 0.0, rate: int = 24000) -> bytes:
+    """Loud speech surrounded by faint noise (mouth sounds) on both sides."""
+    import array
+    faint = array.array("h", [300] * int(lead * rate))
+    loud = array.array("h", [10000] * int(seconds * rate))
+    after = array.array("h", [300] * int(tail * rate))
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes((faint + loud + after).tobytes())
+    return buffer.getvalue()
+
+
+def _seconds(path: Path) -> float:
+    with wave.open(str(path)) as audio:
+        return audio.getnframes() / audio.getframerate()
+
+
+def test_short_sentences_are_spoken_together_with_the_next_one():
+    plan = voxtral.speech_plan([
+        BriefingSegment("a", "Son programme ? Expulsion d'étrangers, patrouille citoyenne et fin du financement public."),
+        BriefingSegment("b", "Une phrase assez longue pour tenir debout toute seule dans le brief. Ok."),
+    ])
+    assert [text for text, _ in plan] == [
+        "Son programme ? Expulsion d'étrangers, patrouille citoyenne et fin du financement public.",
+        "Une phrase assez longue pour tenir debout toute seule dans le brief. Ok.",
+    ]
+
+
+def test_faint_noise_around_the_speech_is_trimmed(tmp_path: Path):
+    noisy = lambda *_: _tone(2.0, lead=0.5, tail=0.5)
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=noisy)
+    path = engine.synthesize([BriefingSegment("a", "Une phrase de taille normale pour le test.")], "t", 3600)
+    # 2 s of speech + 2 x 0.1 s margin + the pause after the sentence
+    assert _seconds(path) == pytest.approx(2.2 + voxtral.SEGMENT_PAUSE_S, abs=0.05)
+
+
+def test_a_clip_far_too_long_for_its_text_is_retried(tmp_path: Path):
+    answers = iter([_wav(9.0), _wav(2.0)])
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=lambda *_: next(answers))
+    path = engine.synthesize([BriefingSegment("a", "Une phrase de taille normale pour le test.")], "t", 3600)
+    assert _seconds(path) < 4
+
+
+def test_a_clip_still_too_long_after_retries_is_cut_to_its_expected_length(tmp_path: Path):
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=lambda *_: _wav(30.0))
+    text = "Une phrase de taille normale pour le test."
+    path = engine.synthesize([BriefingSegment("a", text)], "t", 3600)
+    assert _seconds(path) == pytest.approx(voxtral.max_clip_seconds(text) + voxtral.SEGMENT_PAUSE_S, abs=0.05)
+
+
+TEXT = "Une phrase de taille normale pour le test."
+
+
+def test_a_spurious_word_after_the_sentence_is_rejected():
+    assert not voxtral.reads_as(TEXT, "Une phrase de taille normale pour le test. Resto ?")
+
+
+def test_a_spurious_word_before_the_sentence_is_rejected():
+    assert not voxtral.reads_as(TEXT, "Alors, une phrase de taille normale pour le test.")
+
+
+def test_swallowed_first_words_are_rejected():
+    assert not voxtral.reads_as(TEXT, "de taille normale pour le test.")
+
+
+def test_a_one_word_misspelling_by_the_checker_is_accepted():
+    assert voxtral.reads_as(TEXT, "Une phrase de taille normal pour le test.")
+    assert voxtral.reads_as("Ses opposants sont sous le choc.", "Ces opposants sont sous le choc.")
+
+
+def test_numbers_and_punctuation_do_not_matter():
+    assert voxtral.reads_as("Le 49.3 est passé, hier soir.", "le 49.3 est passé hier soir")
+
+
+def test_the_clip_that_reads_as_its_text_wins_over_a_noisy_one(tmp_path: Path):
+    heard = iter(["Une phrase de taille normale pour le test. Resto ?", TEXT])
+    clips = iter([_wav(2.0), _wav(2.5)])
+    engine = voxtral.VoxtralTTS(
+        "http://vps", "fr_female", tmp_path, fetch=lambda *_: next(clips), transcribe=lambda wav: next(heard),
+    )
+    path = engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600)
+    assert _seconds(path) == pytest.approx(2.5 + voxtral.SEGMENT_PAUSE_S, abs=0.05)
+
+
+def test_when_no_attempt_reads_well_the_best_one_is_kept(tmp_path: Path):
+    engine = voxtral.VoxtralTTS(
+        "http://vps", "fr_female", tmp_path, fetch=lambda *_: _wav(2.0), transcribe=lambda wav: "tout autre chose",
+    )
+    path = engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600)
+    assert _seconds(path) == pytest.approx(2.0 + voxtral.SEGMENT_PAUSE_S, abs=0.05)
+
+
+def test_an_unreachable_checker_does_not_stop_the_briefing(tmp_path: Path):
+    def broken(wav):
+        raise OSError("no route")
+
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=lambda *_: _wav(2.0), transcribe=broken)
+    path = engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600)
+    assert _seconds(path) > 2
+
+
+def test_checker_url_follows_the_voice_server_host():
+    assert voxtral.check_url("http://100.95.83.123:8808") == "http://100.95.83.123:8809"
+
+
+def test_misspelled_proper_names_by_the_checker_are_accepted():
+    text = "Le candidat de l'AFD, Ulrich Zygmunt, a été élu à la tête du Land de Saxe-Anhalt."
+    heard = "Le candidat de l'AFD, Ulrich Sigmund, a été élu à la tête du Land de Sachsen-Halt."
+    assert voxtral.reads_as(text, heard)
+
+
+def test_a_wrong_word_in_the_middle_is_tolerated_but_a_stray_word_at_the_end_is_not():
+    text = "Le gouvernement britannique vient d'annoncer l'interdiction des réseaux sociaux pour les moins de seize ans."
+    assert voxtral.reads_as(text, text.replace("gouvernement", "gouvernance"))
+    assert not voxtral.reads_as(text, text + " Ouf !")

@@ -22,11 +22,12 @@ from src.weather.forecast import fetch_weather
 from src.editor.briefing import generate_briefing
 from src.editor.ssml import build_ssml
 from src.audio.polly import PollyTTS, convert_for_alexa
-from src.audio.voxtral import VoxtralTTS, VoxtralUnavailable
+from src.audio.voxtral import VoxtralTTS, VoxtralUnavailable, check_url, transcriber
 from src.publisher.homeassistant import HomeAssistantPublisher
 from src.publisher.s3 import upload_to_s3, cleanup_s3
 from src.radio.journal import play_journal, record_journal
 from src.radio.slots import slot_for
+from src.radio.split import split_at_pauses
 
 logger = logging.getLogger("veille_techno")
 
@@ -102,10 +103,24 @@ def collect_all(sources: list[Source]) -> list[Article]:
     return deduped
 
 
+# Voxtral (WAV) comes out much quieter than Polly.
+VOXTRAL_LOUDNESS = "loudnorm=I=-16:TP=-1.5"
+
+
+def to_alexa_chunks(audio: Path) -> list[Path]:
+    """Alexa-sized MP3 chunks; Voxtral audio is cut at the pauses between sentences."""
+    if audio.suffix == ".wav":
+        return split_at_pauses(audio, filters=VOXTRAL_LOUDNESS)
+    return convert_for_alexa(audio)
+
+
 def synthesize_briefing(settings: Settings, segments: list, ssml: str, name: str, budget_s: float) -> Path:
     """Voxtral on the VPS when configured, Polly otherwise or as a fallback."""
     if settings.audio.voxtral_url:
-        engine = VoxtralTTS(settings.audio.voxtral_url, settings.audio.voxtral_voice, settings.audio.output_dir)
+        engine = VoxtralTTS(
+            settings.audio.voxtral_url, settings.audio.voxtral_voice, settings.audio.output_dir,
+            transcribe=transcriber(check_url(settings.audio.voxtral_url)),
+        )
         try:
             return engine.synthesize(segments, name, budget_s)
         except VoxtralUnavailable as error:
@@ -177,7 +192,7 @@ def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> N
 
         logger.info("Step 5: Converting for Alexa...")
         start = time.monotonic()
-        alexa_chunks = convert_for_alexa(mp3_path)
+        alexa_chunks = to_alexa_chunks(mp3_path)
         if mp3_path.suffix == ".wav":
             mp3_path.unlink(missing_ok=True)
         total_duration = sum(_get_mp3_duration(p) for p in alexa_chunks)
