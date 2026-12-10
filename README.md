@@ -52,6 +52,10 @@ L'add-on ecoute les commandes via `hassio.addon_stdin` :
 | `prepare:<minutes>` | Idem, avec le temps maximal laisse a Voxtral avant secours Polly |
 | `play` | Joue le briefing sur les entites configurees |
 | `play:entity1,entity2` | Joue sur des entites specifiques (override config) |
+| `radio_record` | Enregistre le journal franceinfo qui commence |
+| `radio_record:eco,sport` | Recupere le dernier flash eco (du jour) et franceinfo sports (week-end, moins de 24 h) |
+| `radio_play:<entite>` | Joue le dernier journal franceinfo du jour |
+| `radio_play:<entite>:franceinfo,eco,sport` | Enchaine les rubriques dans cet ordre, puis un seul evenement `radio_journal_done` |
 
 ### Automatisations HA
 
