@@ -27,8 +27,8 @@ END_SEARCH_RATIO = 0.2  # journal end is looked for in the last 20 % (hour: 560-
 END_MIN_PAUSE_S = 0.8  # longer than pauses between sentences (<= 0.6 s measured)
 FADE_S = 3
 # The franceinfo stream plays quieter than the briefing (about -19 LUFS against
-# -17): add gain, with a limiter holding peaks at -1.5 dBFS.
-GAIN_FILTER = "volume=4dB,alimiter=limit=0.84:level=false"
+# -17): +7 dB (louder than the briefing, on request), a limiter holding peaks at -1.5 dBFS.
+GAIN_FILTER = "volume=7dB,alimiter=limit=0.84:level=false"
 
 
 def quiet_runs(levels: list[float], threshold: float) -> list[tuple[int, int]]:
