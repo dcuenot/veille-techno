@@ -29,7 +29,8 @@ git clone <repo-url> veille_techno
 
 | Parametre | Description |
 |-----------|-------------|
-| `anthropic_api_key` | Cle API Anthropic (console.anthropic.com) |
+| `anthropic_api_key` | Cle API Anthropic (console.anthropic.com), secours si la CLI echoue |
+| `claude_oauth_token` | Optionnel : token `claude setup-token` ; le briefing passe alors par la souscription Claude (CLI `claude -p`), avec repli sur la cle API |
 | `aws_access_key_id` | AWS IAM avec policy AmazonPollyReadOnlyAccess + S3 |
 | `aws_secret_access_key` | Secret AWS |
 | `owm_api_key` | Cle OpenWeatherMap (gratuit) |

@@ -5,8 +5,15 @@ RUN apk add --no-cache \
     python3 \
     py3-pip \
     ffmpeg \
+    nodejs \
+    npm \
     dcron \
     jq
+
+# Claude CLI for the subscription backend (pinned, self-updates off).
+ARG CLAUDE_CODE_VERSION=2.1.289
+RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cache clean --force
+ENV DISABLE_UPDATES=1 DISABLE_AUTOUPDATER=1
 
 WORKDIR /app
 

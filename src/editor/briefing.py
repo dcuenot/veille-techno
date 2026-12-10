@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import anthropic
 
+from src.editor.claude_cli import ClaudeCliError, ask_claude_cli
 from src.collector.base import Article
 from src.weather.forecast import WeatherData
 
@@ -60,9 +61,14 @@ def generate_briefing(
     model: str,
     max_general_news: int,
     max_tech_news: int,
+    oauth_token: str = "",
 ) -> list[BriefingSegment]:
-    """Generate editorialized briefing segments via Claude API."""
-    client = anthropic.Anthropic(api_key=api_key)
+    """Generate editorialized briefing segments.
+
+    With `oauth_token`, the `claude` CLI (subscription) is tried first; if it fails and
+    `api_key` is set, the Anthropic API takes over so the morning briefing is never lost.
+    """
+    use_cli = bool(oauth_token)
 
     user_content = _build_user_prompt(
         articles, weather, max_general_news, max_tech_news
@@ -70,13 +76,25 @@ def generate_briefing(
 
     for attempt in range(MAX_RETRIES):
         try:
-            message = client.messages.create(
-                model=model,
-                max_tokens=4096,
-                system=SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": user_content}],
-            )
-            raw = _extract_json(message.content[0].text)
+            text = None
+            if use_cli:
+                try:
+                    text = ask_claude_cli(SYSTEM_PROMPT, user_content, model, oauth_token)
+                except ClaudeCliError as e:
+                    if not api_key:
+                        raise RuntimeError(f"Claude CLI failed and no API key: {e}") from e
+                    logger.warning("Claude CLI failed (%s) — falling back to the API", e)
+                    use_cli = False
+            if text is None:
+                client = anthropic.Anthropic(api_key=api_key)
+                message = client.messages.create(
+                    model=model,
+                    max_tokens=4096,
+                    system=SYSTEM_PROMPT,
+                    messages=[{"role": "user", "content": user_content}],
+                )
+                text = message.content[0].text
+            raw = _extract_json(text)
             data = json.loads(raw)
             return [
                 BriefingSegment(type=s["type"], text=s["text"])

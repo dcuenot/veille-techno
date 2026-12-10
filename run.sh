@@ -11,7 +11,9 @@ AWS_ACCESS_KEY_ID=$(jq -r '.aws_access_key_id' "$OPTIONS_FILE")
 AWS_SECRET_ACCESS_KEY=$(jq -r '.aws_secret_access_key' "$OPTIONS_FILE")
 AWS_DEFAULT_REGION=$(jq -r '.aws_default_region' "$OPTIONS_FILE")
 OWM_API_KEY=$(jq -r '.owm_api_key' "$OPTIONS_FILE")
+CLAUDE_CODE_OAUTH_TOKEN=$(jq -r '.claude_oauth_token // ""' "$OPTIONS_FILE")
 export ANTHROPIC_API_KEY
+export CLAUDE_CODE_OAUTH_TOKEN
 export AWS_ACCESS_KEY_ID
 export AWS_SECRET_ACCESS_KEY
 export AWS_DEFAULT_REGION
