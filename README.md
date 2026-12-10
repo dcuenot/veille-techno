@@ -29,15 +29,17 @@ git clone <repo-url> veille_techno
 
 | Parametre | Description |
 |-----------|-------------|
-| `anthropic_api_key` | Cle API Anthropic (console.anthropic.com) |
+| `anthropic_api_key` | Cle API Anthropic (console.anthropic.com), secours si la CLI echoue |
+| `claude_oauth_token` | Optionnel : token `claude setup-token` ; le briefing passe alors par la souscription Claude (CLI `claude -p`), avec repli sur la cle API |
 | `aws_access_key_id` | AWS IAM avec policy AmazonPollyReadOnlyAccess + S3 |
 | `aws_secret_access_key` | Secret AWS |
 | `owm_api_key` | Cle OpenWeatherMap (gratuit) |
 | `weather_city` / `weather_lat` / `weather_lon` | Localisation meteo |
 | `s3_bucket` | Bucket S3 pour heberger les MP3 |
 | `polly_voice` | Voix Polly (defaut: Lea), secours si Voxtral ne repond pas |
-| `voxtral_url` | Serveur Voxtral auto-heberge (ex. `http://100.x.y.z:8808`), vide = Polly |
+| `voxtral_url` | Serveur Voxtral auto-heberge (ex. `http://100.x.y.z:8808`), vide = Polly |  Chaque phrase Voxtral est reecoutee par un serveur Whisper sur la meme machine (port 8809) : le charabia autour de la phrase est coupe et une phrase mal lue est refaite. S'il est injoignable, le brief continue sans controle.
 | `editor_model` | Modele Claude (defaut: claude-haiku-4-5-20251001) |
+| `fallback_model` | Modele du repli API quand la CLI echoue (defaut: claude-sonnet-5-5) |
 | `max_general_news` / `max_tech_news` | Nombre de news par categorie |
 
 ### Commandes stdin

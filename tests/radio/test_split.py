@@ -109,3 +109,12 @@ def test_last_chunk_stops_at_the_journal_end_with_a_fade(tmp_path: Path):
     assert last[last.index("-to") + 1] == "620.500"
     fade_start = 620.5 - start - FADE_S
     assert last[last.index("-af") + 1] == f"{GAIN_FILTER},afade=t=out:st={fade_start:.3f}:d={FADE_S}"
+
+
+def test_custom_filters_replace_the_default_gain(tmp_path: Path):
+    calls = []
+    split_at_pauses(
+        tmp_path / "j.mp3", run=_fake_run(calls), levels_of=lambda p: _levels(100, {}),
+        filters="loudnorm=I=-16",
+    )
+    assert calls[0][calls[0].index("-af") + 1].startswith("loudnorm=I=-16,afade")

@@ -346,3 +346,13 @@ def test_briefing_uses_polly_without_a_voxtral_server(voxtral_cls, polly_cls, tm
     synthesize_briefing(_audio_settings(tmp_path, ""), [], "<speak/>", "b", 600)
     voxtral_cls.assert_not_called()
     polly_cls.return_value.synthesize.assert_called_once()
+
+
+@patch("src.orchestrator.split_at_pauses", return_value=["chunk"])
+@patch("src.orchestrator.convert_for_alexa", return_value=["polly-chunk"])
+def test_voxtral_audio_is_cut_at_pauses_and_polly_audio_keeps_its_converter(mock_convert, mock_split):
+    from src.orchestrator import to_alexa_chunks, VOXTRAL_LOUDNESS
+
+    assert to_alexa_chunks(Path("b.wav")) == ["chunk"]
+    mock_split.assert_called_once_with(Path("b.wav"), filters=VOXTRAL_LOUDNESS)
+    assert to_alexa_chunks(Path("b.mp3")) == ["polly-chunk"]

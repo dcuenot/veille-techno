@@ -21,6 +21,7 @@ class EditorConfig:
     model: str
     max_general_news: int
     max_tech_news: int
+    fallback_model: str = "claude-sonnet-5-5"
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,7 @@ class SourceConfig:
 @dataclass(frozen=True)
 class Secrets:
     anthropic_api_key: str = ""
+    claude_oauth_token: str = ""
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
     aws_default_region: str = "eu-west-3"
@@ -98,6 +100,7 @@ def load_config(config_path: Path) -> Settings:
 
     secrets = Secrets(
         anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
+        claude_oauth_token=os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", ""),
         aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", ""),
         aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
         aws_default_region=os.environ.get("AWS_DEFAULT_REGION", "eu-west-3"),
