@@ -172,16 +172,23 @@ while read -r CMD; do
       echo "Received play command"
       cd /app && python3 -m src.orchestrator --play --config config/settings.yaml 2>&1
       ;;
-    radio_record)
+    radio_record|radio_record:*)
       # En arriere-plan : l'enregistrement dure 5 a 12 min et ne doit pas
-      # bloquer la lecture du journal precedent.
-      echo "Received radio_record command"
-      (cd /app && python3 -m src.orchestrator --radio-record --config config/settings.yaml 2>&1) &
+      # bloquer la lecture du journal precedent. "radio_record:eco,sport"
+      # recupere le dernier episode de ces rubriques.
+      SOURCES="${CMD#radio_record}"
+      SOURCES="${SOURCES#:}"
+      echo "Received ${CMD} command"
+      (cd /app && python3 -m src.orchestrator --radio-record --sources "${SOURCES:-franceinfo}" --config config/settings.yaml 2>&1) &
       ;;
     radio_play:*)
-      ENTITIES="${CMD#radio_play:}"
-      echo "Received radio_play command for entities: ${ENTITIES}"
-      (cd /app && python3 -m src.orchestrator --radio-play --entities "${ENTITIES}" --config config/settings.yaml 2>&1) &
+      # radio_play:<enceintes>[:<rubriques>]
+      ARGS="${CMD#radio_play:}"
+      ENTITIES="${ARGS%%:*}"
+      SOURCES=franceinfo
+      case "$ARGS" in *:*) SOURCES="${ARGS#*:}" ;; esac
+      echo "Received radio_play command for entities: ${ENTITIES} (${SOURCES})"
+      (cd /app && python3 -m src.orchestrator --radio-play --entities "${ENTITIES}" --sources "${SOURCES}" --config config/settings.yaml 2>&1) &
       ;;
     prepare|prepare:*)
       # En arriere-plan : la synthese Voxtral prend 35 a 50 min et ne doit pas
@@ -192,7 +199,7 @@ while read -r CMD; do
       (cd /app && python3 -m src.orchestrator --prepare --budget-minutes "${BUDGET:-75}" --config config/settings.yaml 2>&1) &
       ;;
     *)
-      echo "Unknown command: $CMD (valid: play, prepare, radio_record, radio_play:<entities>)"
+      echo "Unknown command: $CMD (valid: play, prepare, radio_record[:sources], radio_play:<entities>[:sources])"
       ;;
   esac
 done

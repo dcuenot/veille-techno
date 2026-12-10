@@ -25,6 +25,8 @@ STREAM_URL = "https://icecast.radiofrance.fr/franceinfo-midfi.mp3"
 S3_PREFIX = f"{PUBLIC_PREFIX}radio/"
 S3_KEEP = 30
 DONE_EVENT = "radio_journal_done"
+JOURNAL_SOURCE = "franceinfo"
+PODCAST_DIR = "podcasts"
 PLAYBACK_MARGIN_S = 2
 
 
@@ -86,22 +88,42 @@ def record_journal(
     return manifest
 
 
+def _podcast_chunks(manifests_dir: Path, name: str, day: str) -> list[dict]:
+    path = manifests_dir / PODCAST_DIR / f"{name}.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if data.get("day") != day:
+        logger.warning("No %s bulletin for %s", name, day)
+        return []
+    return data["chunks"]
+
+
 def play_journal(
     manifests_dir: Path,
     day: str,
     publisher,
     sleep: Callable[[float], None] = time.sleep,
+    sources: tuple[str, ...] = (JOURNAL_SOURCE,),
 ) -> str | None:
-    """Play the latest journal of `day`; always fire DONE_EVENT at the end."""
-    names = [p.stem for p in manifests_dir.glob("*.json")] if manifests_dir.exists() else []
-    latest = pick_latest(names, day)
-    if latest is None:
-        logger.warning("No journal recorded for %s", day)
-    else:
+    """Play the day's bulletins in `sources` order; always fire DONE_EVENT at the end.
+
+    Returns the name of the franceinfo journal played, if any.
+    """
+    latest = None
+    chunks: list[dict] = []
+    for source in sources:
+        if source != JOURNAL_SOURCE:
+            chunks += _podcast_chunks(manifests_dir, source, day)
+            continue
+        names = [p.stem for p in manifests_dir.glob("*.json")] if manifests_dir.exists() else []
+        latest = pick_latest(names, day)
+        if latest is None:
+            logger.warning("No journal recorded for %s", day)
+            continue
         data = json.loads((manifests_dir / f"{latest}.json").read_text(encoding="utf-8"))
-        for chunk in data["chunks"]:
-            publisher.play_tts(f"<audio src='{chunk['url']}'/>")
-            sleep(chunk["duration"] + PLAYBACK_MARGIN_S)
-        logger.info("Journal %s played (%d chunk(s))", latest, len(data["chunks"]))
+        chunks += data["chunks"]
+    for chunk in chunks:
+        publisher.play_tts(f"<audio src='{chunk['url']}'/>")
+        sleep(chunk["duration"] + PLAYBACK_MARGIN_S)
+    logger.info("Radio played: %s (%d chunk(s))", ",".join(sources), len(chunks))
     publisher.fire_event(DONE_EVENT, {"journal": latest})
     return latest

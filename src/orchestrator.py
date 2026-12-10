@@ -25,7 +25,8 @@ from src.audio.polly import PollyTTS, convert_for_alexa
 from src.audio.voxtral import VoxtralTTS, VoxtralUnavailable, check_url, transcriber
 from src.publisher.homeassistant import HomeAssistantPublisher
 from src.publisher.s3 import upload_to_s3, cleanup_s3
-from src.radio.journal import play_journal, record_journal
+from src.radio.journal import JOURNAL_SOURCE, play_journal, record_journal
+from src.radio.podcast import record_podcast
 from src.radio.slots import slot_for
 from src.radio.split import split_at_pauses
 
@@ -311,11 +312,27 @@ def run_dry_run(config_path: Path) -> None:
         logger.info("Dry run OK — all checks passed")
 
 
-def radio_record(config_path: Path) -> None:
-    """Record the franceinfo journal starting now (called at HH:59:50 / HH:29:50)."""
+def radio_record(config_path: Path, source: str = JOURNAL_SOURCE) -> None:
+    """Prepare one bulletin.
+
+    franceinfo: record the journal starting now (called at HH:59:50 / HH:29:50).
+    eco, sport: fetch the latest published episode.
+    """
     settings = load_config(config_path)
     _setup_logging(settings)
     now = datetime.now(PARIS)
+    if source != JOURNAL_SOURCE:
+        try:
+            record_podcast(
+                source,
+                now,
+                workdir=Path(settings.audio.output_dir) / "radio",
+                manifests_dir=Path(settings.publisher.ha_media_dir) / "radio",
+                bucket=settings.publisher.s3_bucket,
+            )
+        except Exception:
+            logger.error("Fetching the %s bulletin failed", source, exc_info=True)
+        return
     slot = slot_for(now)
     if slot is None:
         logger.warning("No franceinfo journal starts around %s, nothing to record", now.strftime("%H:%M:%S"))
@@ -332,8 +349,10 @@ def radio_record(config_path: Path) -> None:
         logger.error("Recording of journal %s failed", slot.name, exc_info=True)
 
 
-def radio_play(config_path: Path, entities: tuple[str, ...]) -> None:
-    """Play today's latest recorded journal on the given Echo entities."""
+def radio_play(
+    config_path: Path, entities: tuple[str, ...], sources: tuple[str, ...] = (JOURNAL_SOURCE,)
+) -> None:
+    """Play today's bulletins on the given Echo entities."""
     settings = load_config(config_path)
     _setup_logging(settings)
     publisher = HomeAssistantPublisher(
@@ -347,6 +366,7 @@ def radio_play(config_path: Path, entities: tuple[str, ...]) -> None:
         Path(settings.publisher.ha_media_dir) / "radio",
         datetime.now(PARIS).date().isoformat(),
         publisher,
+        sources=sources,
     )
 
 
@@ -395,12 +415,20 @@ def main() -> None:
         action="store_true",
         help="Play today's latest recorded journal (needs --entities)",
     )
+    parser.add_argument(
+        "--sources",
+        type=str,
+        default=JOURNAL_SOURCE,
+        help="Radio bulletins, comma-separated and in order: franceinfo, eco, sport",
+    )
     args = parser.parse_args()
+    sources = tuple(s.strip() for s in args.sources.split(",") if s.strip())
     if args.radio_record:
-        radio_record(args.config)
+        for source in sources:
+            radio_record(args.config, source)
     elif args.radio_play:
         entities = tuple(e.strip() for e in (args.entities or "").split(",") if e.strip())
-        radio_play(args.config, entities=entities)
+        radio_play(args.config, entities=entities, sources=sources)
     elif args.dry_run:
         run_dry_run(args.config)
     elif args.play:
