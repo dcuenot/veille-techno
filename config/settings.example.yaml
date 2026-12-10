@@ -36,19 +36,19 @@ sources:
     category: general
   - name: Les Echos Start-up
     type: rss
-    url: https://services.lesechos.fr/rss/les-echos-start-up.xml
+    url: "https://news.google.com/rss/search?hl=fr&gl=FR&ceid=FR:fr&q=site:lesechos.fr/start-up+when:2d"
     category: tech
   - name: Les Echos Tech & Medias
     type: rss
-    url: https://services.lesechos.fr/rss/les-echos-tech-medias.xml
+    url: "https://news.google.com/rss/search?hl=fr&gl=FR&ceid=FR:fr&q=site:lesechos.fr/tech-medias+when:2d"
     category: tech
   - name: Les Echos Economie
     type: rss
-    url: https://services.lesechos.fr/rss/les-echos-economie.xml
+    url: "https://news.google.com/rss/search?hl=fr&gl=FR&ceid=FR:fr&q=site:lesechos.fr/economie-france+when:2d"
     category: general
   - name: Les Echos Finance & Marches
     type: rss
-    url: https://services.lesechos.fr/rss/les-echos-finance-marches.xml
+    url: "https://news.google.com/rss/search?hl=fr&gl=FR&ceid=FR:fr&q=site:lesechos.fr/finance-marches+when:2d"
     category: general
   # Reuters: RSS feeds discontinued, no viable alternative
   - name: BBC News

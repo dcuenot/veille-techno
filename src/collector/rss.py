@@ -13,6 +13,8 @@ from src.collector.base import Article, Source
 logger = logging.getLogger(__name__)
 
 LOOKBACK_WINDOW = timedelta(hours=48)
+# Its descriptions are only a link back to the article: noise for the editor prompt.
+GOOGLE_NEWS_PREFIX = "https://news.google.com/rss/"
 
 
 class RSSSource(Source):
@@ -54,6 +56,8 @@ class RSSSource(Source):
                 continue
 
             summary = entry.get("summary", entry.get("description", ""))
+            if self.url.startswith(GOOGLE_NEWS_PREFIX):
+                summary = ""
             articles.append(
                 Article(
                     title=entry.get("title", ""),
