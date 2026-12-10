@@ -118,6 +118,7 @@ def split_at_pauses(
     run: Callable = subprocess.run,
     levels_of: Callable[[Path], list[float]] = _levels,
     trim_end: bool = False,
+    filters: str = GAIN_FILTER,
 ) -> list[Path]:
     """Encode raw into Alexa chunks cut at pauses; return chunk paths in order.
 
@@ -133,14 +134,14 @@ def split_at_pauses(
     for i, (start, stop) in enumerate(zip(bounds, bounds[1:])):
         chunk = raw.with_name(f"{raw.stem}.alexa-{i + 1}.mp3")
         is_last = i == len(bounds) - 2
-        filters = GAIN_FILTER
+        chain = filters
         if is_last:
-            filters += f",afade=t=out:st={max(stop - start - FADE_S, 0):.3f}:d={FADE_S}"
+            chain += f",afade=t=out:st={max(stop - start - FADE_S, 0):.3f}:d={FADE_S}"
         # Input seeking: timestamps restart at 0 for each chunk (the fade
         # offset is relative to the chunk, not to the raw recording).
         cmd = ["ffmpeg", "-y", "-v", "error",
                "-ss", f"{start:.3f}", "-to", f"{stop:.3f}", "-i", str(raw),
-               "-map", "0:a", "-map_metadata", "-1", "-af", filters, *ALEXA_ENCODE_ARGS, str(chunk)]
+               "-map", "0:a", "-map_metadata", "-1", "-af", chain, *ALEXA_ENCODE_ARGS, str(chunk)]
         result = run(cmd, capture_output=True, text=True, timeout=120)
         if result.returncode != 0:
             raise RuntimeError(f"ffmpeg split failed for chunk {i + 1}: {result.stderr}")
