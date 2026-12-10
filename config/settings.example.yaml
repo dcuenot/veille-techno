@@ -34,21 +34,21 @@ sources:
     type: rss
     url: https://www.francetvinfo.fr/titres.rss
     category: general
-  - name: Les Echos Start-up
+  - name: Maddyness
     type: rss
-    url: https://services.lesechos.fr/rss/les-echos-start-up.xml
+    url: https://www.maddyness.com/feed/
     category: tech
-  - name: Les Echos Tech & Medias
+  - name: Le Monde Pixels
     type: rss
-    url: https://services.lesechos.fr/rss/les-echos-tech-medias.xml
+    url: https://www.lemonde.fr/pixels/rss_full.xml
     category: tech
-  - name: Les Echos Economie
+  - name: Le Monde Economie
     type: rss
-    url: https://services.lesechos.fr/rss/les-echos-economie.xml
+    url: https://www.lemonde.fr/economie/rss_full.xml
     category: general
-  - name: Les Echos Finance & Marches
+  - name: La Tribune
     type: rss
-    url: https://services.lesechos.fr/rss/les-echos-finance-marches.xml
+    url: https://www.latribune.fr/feed.xml
     category: general
   # Reuters: RSS feeds discontinued, no viable alternative
   - name: BBC News
