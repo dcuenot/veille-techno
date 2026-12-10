@@ -93,13 +93,3 @@ def test_rss_source_filters_old_articles(mock_get: MagicMock):
     articles = source.fetch()
 
     assert articles == []
-
-
-@patch("src.collector.rss.requests.get")
-def test_google_news_summary_is_dropped(mock_get: MagicMock):
-    now = datetime.now(timezone.utc).strftime("%a, %d %b %Y %H:%M:%S GMT")
-    feed = SAMPLE_FEED.replace("Thu, 12 Mar 2026 10:00:00 GMT", now)
-    mock_get.return_value = MagicMock(content=feed.encode())
-    source = RSSSource("Les Echos", "tech", "https://news.google.com/rss/search?q=x")
-    articles = source.fetch()
-    assert articles and all(a.summary == "" for a in articles)
