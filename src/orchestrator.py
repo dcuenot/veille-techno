@@ -172,6 +172,7 @@ def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> N
             api_key=settings.secrets.anthropic_api_key,
             oauth_token=settings.secrets.claude_oauth_token,
             model=settings.editor.model,
+            fallback_model=settings.editor.fallback_model,
             max_general_news=settings.editor.max_general_news,
             max_tech_news=settings.editor.max_tech_news,
         )

@@ -31,6 +31,7 @@ WEATHER_LAT=$(jq -r '.weather_lat' "$OPTIONS_FILE")
 WEATHER_LON=$(jq -r '.weather_lon' "$OPTIONS_FILE")
 S3_BUCKET=$(jq -r '.s3_bucket // ""' "$OPTIONS_FILE")
 EDITOR_MODEL=$(jq -r '.editor_model' "$OPTIONS_FILE")
+FALLBACK_MODEL=$(jq -r '.fallback_model // "claude-sonnet-5-5"' "$OPTIONS_FILE")
 MAX_GENERAL=$(jq -r '.max_general_news' "$OPTIONS_FILE")
 MAX_TECH=$(jq -r '.max_tech_news' "$OPTIONS_FILE")
 LOG_LEVEL=$(jq -r '.log_level' "$OPTIONS_FILE")
@@ -47,6 +48,7 @@ weather:
 
 editor:
   model: "${EDITOR_MODEL}"
+  fallback_model: "${FALLBACK_MODEL}"
   max_general_news: ${MAX_GENERAL}
   max_tech_news: ${MAX_TECH}
 

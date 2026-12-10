@@ -21,6 +21,7 @@ class EditorConfig:
     model: str
     max_general_news: int
     max_tech_news: int
+    fallback_model: str = "claude-sonnet-5-5"
 
 
 @dataclass(frozen=True)

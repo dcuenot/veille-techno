@@ -1,6 +1,6 @@
 name: "Veille Techno"
 description: "Briefing matinal audio automatise — collecte de news, editorialisation par IA, synthese vocale, diffusion sur Echo via Home Assistant."
-version: "1.5.0"
+version: "1.5.1"
 slug: "veille_techno"
 url: "https://github.com/tmp/veille-techno"
 arch:
@@ -28,6 +28,7 @@ options:
   weather_lon: 2.4739
   s3_bucket: ""
   editor_model: "claude-haiku-4-5-20251001"
+  fallback_model: "claude-sonnet-5-5"
   max_general_news: 5
   max_tech_news: 15
   log_level: "INFO"
@@ -46,6 +47,7 @@ schema:
   weather_lon: float
   s3_bucket: str
   editor_model: str
+  fallback_model: "str?"
   max_general_news: "int(1,10)"
   max_tech_news: "int(1,20)"
   log_level: "list(DEBUG|INFO|WARNING|ERROR)"

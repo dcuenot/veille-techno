@@ -35,7 +35,7 @@ def test_generate_briefing_returns_segments(mock_anthropic_cls: MagicMock):
     mock_anthropic_cls.return_value = mock_client
     mock_message = MagicMock()
     mock_message.content = [
-        MagicMock(text=json.dumps({"segments": MOCK_RESPONSE_SEGMENTS}))
+        MagicMock(type="text", text=json.dumps({"segments": MOCK_RESPONSE_SEGMENTS}))
     ]
     mock_client.messages.create.return_value = mock_message
 
@@ -74,7 +74,7 @@ def test_generate_briefing_without_weather(mock_anthropic_cls: MagicMock):
     ]
     mock_message = MagicMock()
     mock_message.content = [
-        MagicMock(text=json.dumps({"segments": segments_no_weather}))
+        MagicMock(type="text", text=json.dumps({"segments": segments_no_weather}))
     ]
     mock_client.messages.create.return_value = mock_message
 

@@ -79,7 +79,7 @@ def test_briefing_uses_cli_when_token_set(api_cls, cli):
 @patch("src.editor.briefing.anthropic.Anthropic")
 def test_briefing_falls_back_to_api(api_cls, cli):
     api_cls.return_value.messages.create.return_value = MagicMock(
-        content=[MagicMock(text=json.dumps(SEGMENTS))]
+        content=[MagicMock(type="text", text=json.dumps(SEGMENTS))]
     )
     out = generate_briefing(_articles(), None, "key", "m", 1, 1, oauth_token="tok")
     assert len(out) == 2
@@ -90,3 +90,31 @@ def test_briefing_falls_back_to_api(api_cls, cli):
 def test_briefing_cli_failure_without_api_key_raises(cli):
     with pytest.raises(RuntimeError):
         generate_briefing(_articles(), None, "", "m", 1, 1, oauth_token="tok")
+
+
+@patch("src.editor.briefing.ask_claude_cli", side_effect=ClaudeCliError("x"))
+@patch("src.editor.briefing.anthropic.Anthropic")
+def test_fallback_uses_fallback_model_and_skips_thinking_block(api_cls, cli):
+    create = api_cls.return_value.messages.create
+    create.return_value = MagicMock(content=[
+        MagicMock(spec=["type", "thinking"], type="thinking"),
+        MagicMock(type="text", text=json.dumps(SEGMENTS)),
+    ])
+    out = generate_briefing(_articles(), None, "key", "opus", 1, 1,
+                            oauth_token="tok", fallback_model="sonnet")
+    assert len(out) == 2
+    assert cli.call_args.args[2] == "opus"
+    assert create.call_args.kwargs["model"] == "sonnet"
+
+
+@patch("src.editor.briefing.anthropic.Anthropic")
+def test_api_only_keeps_editor_model(api_cls):
+    create = api_cls.return_value.messages.create
+    create.return_value = MagicMock(content=[MagicMock(type="text", text=json.dumps(SEGMENTS))])
+    generate_briefing(_articles(), None, "key", "opus", 1, 1, fallback_model="sonnet")
+    assert create.call_args.kwargs["model"] == "opus"
+
+
+def test_editor_config_defaults_fallback_model():
+    from src.config import EditorConfig
+    assert EditorConfig("m", 1, 1).fallback_model == "claude-sonnet-5-5"
