@@ -48,7 +48,7 @@ Récupère les articles des dernières 24h depuis des sources configurables.
 ### 2. Météo
 
 - API OpenWeatherMap (gratuit, <1000 appels/jour)
-- Localisation : Fontenay-sous-Bois (configurable dans YAML)
+- Localisation : Paris (configurable dans YAML)
 - Récupère : température matin/après-midi, conditions, précipitations
 - Fournit un résumé court intégré dans le briefing
 
@@ -62,7 +62,7 @@ Reçoit les ~30-50 articles et sélectionne les meilleurs : 3-5 actu générale 
 - Persona : présentateur tech francophone, ton informé mais accessible
 - Structure imposée :
   1. Intro : "Bonjour, c'est [jour] [date], voici votre briefing du matin."
-  2. Météo : "Côté météo à Fontenay-sous-Bois, [conditions]."
+  2. Météo : "Côté météo à Paris, [conditions]."
   3. "L'essentiel" : 3-5 news actu France/monde avec transitions
   4. "Côté tech" : 10 news tech/dev/IA avec contexte et analyse
   5. Outro : "Bonne journée, et à demain."

@@ -2,9 +2,9 @@
 timezone: Europe/Paris
 
 weather:
-  city: Fontenay-sous-Bois
+  city: Paris
   lat: 48.8566
-  lon: 2.4739
+  lon: 2.3522
 
 editor:
   model: claude-haiku-4-5-20251001

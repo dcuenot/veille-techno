@@ -213,4 +213,4 @@ def test_an_unreachable_checker_does_not_stop_the_briefing(tmp_path: Path):
 
 
 def test_checker_url_follows_the_voice_server_host():
-    assert voxtral.check_url("http://100.95.83.123:8808") == "http://100.95.83.123:8809"
+    assert voxtral.check_url("http://100.64.0.1:8808") == "http://100.64.0.1:8809"
