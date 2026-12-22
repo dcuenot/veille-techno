@@ -5,9 +5,10 @@ Usage: python -m src.orchestrator [--config path/to/settings.yaml]
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import time
-from datetime import date, datetime
+from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -22,6 +23,7 @@ from src.collector.rss import RSSSource
 from src.config import Settings, load_config
 from src.editor.briefing import generate_briefing
 from src.editor.ssml import build_ssml
+from src.files import write_json_atomic
 from src.publisher.homeassistant import HomeAssistantPublisher
 from src.publisher.s3 import cleanup_s3, upload_to_s3
 from src.radio.journal import JOURNAL_SOURCE, play_journal, record_journal
@@ -35,6 +37,10 @@ logger = logging.getLogger("veille_techno")
 MIN_ARTICLES = 5
 PARIS = ZoneInfo("Europe/Paris")
 DEFAULT_BUDGET_MIN = 75
+BRIEFING_MANIFEST = "latest_briefing.json"
+PLAY_DONE_EVENT = "veille_techno_play_done"
+NO_BRIEFING_MESSAGE = "Pas de briefing ce matin."
+NO_BRIEFING_SPEECH_S = 5  # let the sentence end before the music starts
 
 
 def _get_mp3_duration(mp3_path: Path) -> float:
@@ -192,7 +198,7 @@ def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> N
         ssml_path.write_text(ssml, encoding="utf-8")
         logger.info("SSML saved to %s (%d chars)", ssml_path, len(ssml))
 
-        today = date.today().isoformat()
+        today = _today()
         mp3_path = synthesize_briefing(settings, segments, ssml, f"briefing-{today}", budget_min * 60)
         logger.info("Audio synthesized in %.1fs", time.monotonic() - start)
 
@@ -220,13 +226,10 @@ def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> N
         cleanup_s3(settings.publisher.s3_bucket)
         logger.info("Uploaded %d chunk(s) in %.1fs", len(s3_urls), time.monotonic() - start)
 
-        # Save S3 URLs and duration for play command
-        url_path = Path(settings.publisher.ha_media_dir) / "latest_briefing_url.txt"
-        url_path.parent.mkdir(parents=True, exist_ok=True)
-        url_path.write_text("\n".join(s3_urls), encoding="utf-8")
-        duration_path = Path(settings.publisher.ha_media_dir) / "latest_briefing_duration.txt"
-        duration_path.write_text(str(int(total_duration)), encoding="utf-8")
-        logger.info("S3 URLs saved to %s (duration: %ds)", url_path, int(total_duration))
+        # Manifest read by the play command, which only accepts today's briefing
+        manifest = Path(settings.publisher.ha_media_dir) / BRIEFING_MANIFEST
+        write_json_atomic(manifest, {"day": today, "duration": int(total_duration), "urls": s3_urls})
+        logger.info("Briefing manifest saved to %s (duration: %ds)", manifest, int(total_duration))
 
         logger.info("=== Prepare complete ===")
 
@@ -235,26 +238,36 @@ def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> N
         publisher.notify_failure(f"Pipeline failed: {e}")
 
 
+def _today() -> str:
+    return datetime.now(PARIS).date().isoformat()
+
+
+def _read_briefing(manifest: Path, day: str) -> tuple[list[str], int] | None:
+    """URLs and duration of the briefing prepared on `day`, or None."""
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        if data["day"] != day:
+            logger.error("The last briefing is from %s, not %s", data["day"], day)
+            return None
+        urls, duration = [str(u) for u in data["urls"]], int(data["duration"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        logger.error("No usable briefing at %s: %s", manifest, error)
+        return None
+    return (urls, duration) if urls else None
+
+
 def play_briefing(config_path: Path, entities: tuple[str, ...] = ()) -> None:
-    """Read saved S3 URLs and play MP3 chunks via notify.alexa_media audio tags."""
+    """Play today's briefing via notify.alexa_media audio tags.
+
+    PLAY_DONE_EVENT is always fired, at once when nothing could be played, so that
+    the Home Assistant automations chained to it still run.
+    """
     settings = load_config(config_path)
     _setup_logging(settings)
 
     if not entities:
         logger.error("No entities specified — use --entities or play:entity1,entity2")
         return
-
-    url_path = Path(settings.publisher.ha_media_dir) / "latest_briefing_url.txt"
-    if not url_path.exists():
-        logger.error("No briefing URL found at %s — run --prepare first", url_path)
-        return
-
-    content = url_path.read_text(encoding="utf-8").strip()
-    if not content:
-        logger.error("Briefing URL file is empty at %s", url_path)
-        return
-
-    s3_urls = [u for u in content.splitlines() if u.strip()]
 
     publisher = HomeAssistantPublisher(
         ha_media_dir=settings.publisher.ha_media_dir,
@@ -263,28 +276,27 @@ def play_briefing(config_path: Path, entities: tuple[str, ...] = ()) -> None:
         media_player_entities=entities,
         s3_bucket=settings.publisher.s3_bucket,
     )
-    # Read saved duration
-    duration_path = Path(settings.publisher.ha_media_dir) / "latest_briefing_duration.txt"
-    briefing_duration = 0
-    if duration_path.exists():
-        try:
-            briefing_duration = int(duration_path.read_text(encoding="utf-8").strip())
-        except (ValueError, OSError):
-            logger.warning("Could not read briefing duration, will not wait")
-
-    for i, url in enumerate(s3_urls):
-        message = f"<audio src='{url}'/>"
-        publisher.play_tts(message)
-        logger.info("Chunk %d/%d triggered", i + 1, len(s3_urls))
-
-    if briefing_duration > 0:
-        logger.info("Waiting %ds for playback to finish...", briefing_duration)
-        time.sleep(briefing_duration)
-    else:
-        logger.warning("No duration info — firing event immediately")
-
-    publisher.fire_event("veille_techno_play_done", {"chunks": len(s3_urls)})
-    logger.info("Play complete, event fired")
+    played, ok = 0, False
+    try:
+        briefing = _read_briefing(Path(settings.publisher.ha_media_dir) / BRIEFING_MANIFEST, _today())
+        if briefing is None:
+            publisher.notify_failure("Aucun briefing du jour à lire")
+            if publisher.play_tts(NO_BRIEFING_MESSAGE):
+                time.sleep(NO_BRIEFING_SPEECH_S)
+            return
+        urls, duration = briefing
+        for url in urls:
+            if not publisher.play_tts(f"<audio src='{url}'/>"):
+                publisher.notify_failure("La lecture du briefing a échoué")
+                return
+            played += 1
+            logger.info("Chunk %d/%d triggered", played, len(urls))
+        logger.info("Waiting %ds for playback to finish...", duration)
+        time.sleep(duration)
+        ok = True
+    finally:
+        publisher.fire_event(PLAY_DONE_EVENT, {"chunks": played, "ok": ok})
+        logger.info("Play over (ok: %s), event fired", ok)
 
 
 def run_dry_run(config_path: Path) -> None:
@@ -327,32 +339,39 @@ def radio_record(config_path: Path, source: str = JOURNAL_SOURCE) -> None:
     settings = load_config(config_path)
     _setup_logging(settings)
     now = datetime.now(PARIS)
+    workdir = Path(settings.audio.output_dir) / "radio"
+    manifests_dir = Path(settings.publisher.ha_media_dir) / "radio"
+    publisher = HomeAssistantPublisher(
+        ha_media_dir=settings.publisher.ha_media_dir,
+        ha_url=settings.secrets.ha_url,
+        ha_token=settings.secrets.ha_token,
+        s3_bucket=settings.publisher.s3_bucket,
+    )
     if source != JOURNAL_SOURCE:
         try:
             record_podcast(
-                source,
-                now,
-                workdir=Path(settings.audio.output_dir) / "radio",
-                manifests_dir=Path(settings.publisher.ha_media_dir) / "radio",
-                bucket=settings.publisher.s3_bucket,
+                source, now, workdir=workdir, manifests_dir=manifests_dir, bucket=settings.publisher.s3_bucket
             )
         except Exception:
             logger.error("Fetching the %s bulletin failed", source, exc_info=True)
+            publisher.notify_failure(f"La récupération du flash {source} a échoué")
         return
     slot = slot_for(now)
     if slot is None:
         logger.warning("No franceinfo journal starts around %s, nothing to record", now.strftime("%H:%M:%S"))
+        publisher.notify_failure(f"Journal non enregistré : commande reçue à {now:%H:%M}, hors créneau")
         return
     try:
         record_journal(
             slot,
             now.date().isoformat(),
-            workdir=Path(settings.audio.output_dir) / "radio",
-            manifests_dir=Path(settings.publisher.ha_media_dir) / "radio",
+            workdir=workdir,
+            manifests_dir=manifests_dir,
             bucket=settings.publisher.s3_bucket,
         )
     except Exception:
         logger.error("Recording of journal %s failed", slot.name, exc_info=True)
+        publisher.notify_failure(f"L'enregistrement du journal de {slot.name[:2]}h{slot.name[2:]} a échoué")
 
 
 def radio_play(

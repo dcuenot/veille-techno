@@ -23,13 +23,13 @@ OPTIONS = {
 }
 
 
-def run_addon(tmp_path: Path, commands: str, fake_exit: int = 0) -> subprocess.CompletedProcess:
+def run_addon(tmp_path: Path, commands: str, fake_body: str = "") -> subprocess.CompletedProcess:
     options = tmp_path / "options.json"
     options.write_text(json.dumps(OPTIONS))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     fake = bin_dir / "python3"
-    fake.write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/calls"\nexit {fake_exit}\n')
+    fake.write_text(f'#!/bin/sh\nLOG="{tmp_path}/calls"\necho "$@" >> "$LOG"\n{fake_body}\n')
     fake.chmod(0o755)
     env = {
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
@@ -83,3 +83,20 @@ def test_the_generated_settings_load(tmp_path):
     assert settings.weather.city == "Testville"
     assert settings.publisher.ha_media_dir == str(tmp_path / "media")
     assert len(settings.sources) == len(yaml.safe_load(path.read_text())["sources"]) > 0
+
+
+def test_a_command_is_not_held_back_by_a_playing_briefing(tmp_path):
+    fake = 'case "$*" in *--play*) sleep 2; echo "play over" >> "$LOG";; esac'
+    run_addon(tmp_path, "play:media_player.a\nradio_record\n", fake_body=fake)
+
+    log = (tmp_path / "calls").read_text().splitlines()
+    assert log[-1] == "play over"
+    assert any("--radio-record" in line for line in log[:-1])
+
+
+def test_a_failed_command_is_logged_and_the_next_one_still_runs(tmp_path):
+    result = run_addon(tmp_path, "play\nprepare\n", fake_body="exit 1")
+
+    assert result.returncode == 0
+    assert "Command failed: --play" in result.stdout
+    assert sorted(calls(tmp_path)) == ["--play", "--prepare --budget-minutes 75"]

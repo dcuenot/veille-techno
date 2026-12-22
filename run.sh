@@ -161,6 +161,14 @@ YAML
 echo "Configuration generated"
 echo "Listening for stdin commands (prepare/play triggered via HA automations)..."
 
+# Every command runs in the background: a briefing plays for 15 min, a journal
+# records for 12 and Voxtral synthesises for 50, and none of them may hold back
+# the next command. A failed command is logged and the add-on keeps listening.
+orchestrate() {
+  (cd "${APP_DIR}" && python3 -m src.orchestrator "$@" --config config/settings.yaml 2>&1 \
+    || echo "Command failed: $*") &
+}
+
 # Listen on stdin for commands from HA (hassio.addon_stdin)
 # Strip quotes — HA may send "play" instead of play
 while read -r CMD; do
@@ -169,37 +177,34 @@ while read -r CMD; do
     play:*)
       ENTITIES="${CMD#play:}"
       echo "Received play command for entities: ${ENTITIES}"
-      cd "${APP_DIR}" && python3 -m src.orchestrator --play --entities "${ENTITIES}" --config config/settings.yaml 2>&1
+      orchestrate --play --entities "${ENTITIES}"
       ;;
     play)
       echo "Received play command"
-      cd "${APP_DIR}" && python3 -m src.orchestrator --play --config config/settings.yaml 2>&1
+      orchestrate --play
       ;;
     radio_record|radio_record:*)
-      # En arriere-plan : l'enregistrement dure 5 a 12 min et ne doit pas
-      # bloquer la lecture du journal precedent. "radio_record:eco,sport"
-      # recupere le dernier episode de ces rubriques.
+      # "radio_record:eco,sport" fetches the latest episode of those bulletins.
       SOURCES="${CMD#radio_record}"
       SOURCES="${SOURCES#:}"
       echo "Received ${CMD} command"
-      (cd "${APP_DIR}" && python3 -m src.orchestrator --radio-record --sources "${SOURCES:-franceinfo}" --config config/settings.yaml 2>&1) &
+      orchestrate --radio-record --sources "${SOURCES:-franceinfo}"
       ;;
     radio_play:*)
-      # radio_play:<enceintes>[:<rubriques>]
+      # radio_play:<entities>[:<bulletins>]
       ARGS="${CMD#radio_play:}"
       ENTITIES="${ARGS%%:*}"
       SOURCES=franceinfo
       case "$ARGS" in *:*) SOURCES="${ARGS#*:}" ;; esac
       echo "Received radio_play command for entities: ${ENTITIES} (${SOURCES})"
-      (cd "${APP_DIR}" && python3 -m src.orchestrator --radio-play --entities "${ENTITIES}" --sources "${SOURCES}" --config config/settings.yaml 2>&1) &
+      orchestrate --radio-play --entities "${ENTITIES}" --sources "${SOURCES}"
       ;;
     prepare|prepare:*)
-      # En arriere-plan : la synthese Voxtral prend 35 a 50 min et ne doit pas
-      # bloquer les autres commandes. "prepare:<minutes>" borne le temps alloue.
+      # "prepare:<minutes>" bounds the time given to Voxtral.
       BUDGET="${CMD#prepare}"
       BUDGET="${BUDGET#:}"
       echo "Received prepare command"
-      (cd "${APP_DIR}" && python3 -m src.orchestrator --prepare --budget-minutes "${BUDGET:-75}" --config config/settings.yaml 2>&1) &
+      orchestrate --prepare --budget-minutes "${BUDGET:-75}"
       ;;
     *)
       echo "Unknown command: $CMD (valid: play, prepare, radio_record[:sources], radio_play:<entities>[:sources])"
