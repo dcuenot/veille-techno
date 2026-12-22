@@ -2,6 +2,56 @@
 
 Briefing matinal audio automatise — collecte de news, editorialisation par IA, synthese vocale, diffusion sur Amazon Echo via Home Assistant.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph ext["Sources externes"]
+    RSS["Flux RSS, Hacker News, GitHub Trending"]
+    OWM["OpenWeatherMap"]
+    RF["Radio France : direct et podcasts"]
+  end
+  subgraph pi["Raspberry Pi, Home Assistant"]
+    HA["Automatisations"]
+    subgraph addon["Add-on veille-techno"]
+      RUN["run.sh : commandes stdin"]
+      BRIEF["Briefing : collecte, tri, rédaction, voix"]
+      RADIO["Radio : enregistrement et découpe"]
+      MEDIA[("/media/veille-techno : URL et manifestes")]
+    end
+    AMP["Alexa Media Player"]
+  end
+  subgraph vps["VPS, réseau privé"]
+    VOX["Voxtral"]
+    WHI["Whisper"]
+  end
+  CLAUDE["Claude : CLI, puis API en secours"]
+  POLLY["Amazon Polly, en secours"]
+  S3[("S3")]
+  ECHO["Enceintes Echo"]
+
+  HA -->|"prepare, play, radio_*"| RUN
+  RUN --> BRIEF
+  RUN --> RADIO
+  RSS --> BRIEF
+  OWM --> BRIEF
+  RF --> RADIO
+  BRIEF --> CLAUDE
+  BRIEF --> VOX
+  BRIEF --> WHI
+  BRIEF -.-> POLLY
+  BRIEF --> S3
+  RADIO --> S3
+  BRIEF --> MEDIA
+  RADIO --> MEDIA
+  RUN -->|"lecture"| AMP
+  AMP --> ECHO
+  S3 -->|"MP3"| ECHO
+  RUN -->|"évènements de fin, capteur, notifications"| HA
+```
+
+Details dans [docs/architecture.md](docs/architecture.md).
+
 ## Installation (Add-on Home Assistant)
 
 ### Prerequis
@@ -16,7 +66,7 @@ Briefing matinal audio automatise — collecte de news, editorialisation par IA,
 
 ```bash
 cd /addons
-git clone <repo-url> veille_techno
+git clone https://github.com/dcuenot/veille-techno veille_techno
 ```
 
 2. Dans HA : **Settings > Add-ons > Recharger** (bouton en haut a droite)
@@ -37,7 +87,7 @@ git clone <repo-url> veille_techno
 | `weather_city` / `weather_lat` / `weather_lon` | Localisation meteo |
 | `s3_bucket` | Bucket S3 pour heberger les MP3 |
 | `polly_voice` | Voix Polly (defaut: Lea), secours si Voxtral ne repond pas |
-| `voxtral_url` | Serveur Voxtral auto-heberge (ex. `http://100.x.y.z:8808`), vide = Polly |  Chaque phrase Voxtral est reecoutee par un serveur Whisper sur la meme machine (port 8809) : le charabia autour de la phrase est coupe et une phrase mal lue est refaite. S'il est injoignable, le brief continue sans controle.
+| `voxtral_url` | Serveur Voxtral auto-heberge (ex. `http://100.x.y.z:8808`), vide = Polly. Un serveur Whisper (port 8809) relit chaque phrase, voir [les serveurs de voix](docs/architecture.md#serveurs-de-voix) |
 | `editor_model` | Modele Claude (defaut: claude-haiku-4-5-20251001) |
 | `fallback_model` | Modele du repli API quand la CLI echoue (defaut: claude-sonnet-5-5) |
 | `max_general_news` / `max_tech_news` | Nombre de news par categorie |
@@ -67,8 +117,29 @@ Policy IAM minimale (remplacer `MON_BUCKET`) :
 }
 ```
 
-Alexa telecharge les MP3 sans authentification : la policy du bucket doit autoriser la
-lecture publique de `veille-techno/*`, sans autoriser le listage.
+### Stockage S3
+
+Alexa telecharge les MP3 sans authentification. Sur le bucket :
+
+1. Dans **Autorisations > Bloquer l'acces public**, decocher les deux reglages lies aux
+   *politiques* de bucket.
+2. Ajouter la policy suivante, qui autorise la lecture des objets sans autoriser le listage :
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::MON_BUCKET/veille-techno/*"
+    }
+  ]
+}
+```
+
+La commande `check` verifie que la lecture anonyme fonctionne.
 
 ### Commandes stdin
 
@@ -96,7 +167,9 @@ Creer deux helpers dans **Parametres > Appareils & services > Helpers** :
 
 Ces helpers peuvent etre mis a jour via un Raccourci iOS qui envoie l'heure d'alarme a HA.
 
-#### 1. Prepare (30 min avant le reveil)
+#### 1. Prepare (90 min avant le reveil)
+
+Voxtral met 35 a 55 min : `prepare:75` lui laisse 75 min avant de passer a Polly.
 
 ```yaml
 alias: "Veille Techno - Prepare"
@@ -106,7 +179,7 @@ trigger:
       {% set alarm = states('input_datetime.iphone_alarm_datetime').split(':') %}
       {% set alarm_min = alarm[0]|int * 60 + alarm[1]|int %}
       {% set now_min = now().hour * 60 + now().minute %}
-      {{ now_min == alarm_min - 30 }}
+      {{ now_min == alarm_min - 90 }}
 condition:
   - condition: state
     entity_id: input_boolean.iphone_alarm_turn_on
@@ -115,7 +188,7 @@ action:
   - service: hassio.addon_stdin
     data:
       addon: local_veille_techno
-      input: prepare
+      input: prepare:75
 ```
 
 #### 2. Play (a l'heure du reveil)
@@ -170,9 +243,65 @@ action:
       media_content_type: custom
 ```
 
+#### 4. Radio
+
+Le journal de franceinfo s'enregistre au moment ou il commence (60 s de tolerance) ; les
+flashs eco et sport se telechargent une fois publies. La lecture ne doit pas tomber pendant
+le briefing sur la meme enceinte : les deux se chevaucheraient.
+
+```yaml
+alias: "Veille Techno - Radio, enregistrement"
+trigger:
+  - platform: time_pattern
+    minutes: 29
+    seconds: 50
+  - platform: time_pattern
+    minutes: 59
+    seconds: 50
+condition:
+  - condition: time
+    after: "05:15:00"
+    before: "09:00:00"
+action:
+  - service: hassio.addon_stdin
+    data:
+      addon: local_veille_techno
+      input: radio_record
+```
+
+```yaml
+alias: "Veille Techno - Radio, lecture"
+trigger:
+  - platform: state
+    entity_id: binary_sensor.salle_de_bain_occupee  # a adapter
+    to: "on"
+condition:
+  - condition: time
+    after: "06:00:00"
+    before: "10:00:00"
+  # une seule lecture par jour
+  - condition: template
+    value_template: >
+      {{ this.attributes.last_triggered is none
+         or this.attributes.last_triggered.date() < now().date() }}
+action:
+  - service: hassio.addon_stdin
+    data:
+      addon: local_veille_techno
+      input: radio_record:eco,sport
+  - delay: "00:01:00"
+  - service: hassio.addon_stdin
+    data:
+      addon: local_veille_techno
+      input: "radio_play:media_player.echo_2:franceinfo,eco,sport"
+mode: single
+```
+
 ## Developpement local
 
 ### Setup
+
+Python 3.12 (version de l'image et de l'integration continue) et ffmpeg.
 
 ```bash
 python3 -m venv .venv
@@ -189,7 +318,7 @@ source .venv/bin/activate
 python -m pytest --cov=src --cov-report=term-missing -v
 ```
 
-### Dry-run
+### Verification des services
 
 ```bash
 set -a; . ./.env; set +a
@@ -198,4 +327,6 @@ python -m src --options config/options.json check
 
 ## Cout estime
 
-~6 EUR/mois (Claude Haiku + Amazon Polly). Polly gratuit la premiere annee (Free Tier).
+Avec Voxtral et l'abonnement Claude, il reste, en plus du serveur de voix et de l'abonnement,
+le stockage S3 et les secours, soit moins de 1 EUR par mois. Sans eux : environ 16 USD par million de caracteres pour Polly (voix
+neuronale) et l'API Claude au tarif du modele choisi.
