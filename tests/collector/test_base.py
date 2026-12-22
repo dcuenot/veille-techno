@@ -41,3 +41,10 @@ def test_article_is_immutable():
     )
     with pytest.raises(FrozenInstanceError):
         article.title = "Changed"
+
+
+def test_markup_is_removed_before_the_summary_is_cut():
+    markup = '<p class="%s">Texte &amp; suite</p><script>var a = 1 < 2;</script> <b>fin</b>' % ("x" * 600)
+    article = Article(title="t", source="s", url="u", published_at=datetime.now(timezone.utc), summary=markup)
+
+    assert article.summary == "Texte & suite fin"

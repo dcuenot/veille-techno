@@ -92,3 +92,15 @@ def test_rss_source_filters_old_articles(mock_get: MagicMock):
     articles = source.fetch()
 
     assert articles == []
+
+
+@patch("src.collector.rss.requests.get")
+def test_a_date_without_a_zone_does_not_lose_the_source(mock_get: MagicMock):
+    stamp = datetime.now(timezone.utc).strftime("%a, %d %b %Y %H:%M:%S -0000")
+    item = f"<item><title>T</title><link>u</link><pubDate>{stamp}</pubDate></item>"
+    feed = f"<rss version='2.0'><channel>{item}</channel></rss>"
+    mock_get.return_value = MagicMock(content=feed.encode())
+
+    articles = RSSSource(name="f", category="tech", url="https://example.com/feed").fetch()
+
+    assert [a.title for a in articles] == ["T"]

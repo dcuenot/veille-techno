@@ -8,11 +8,13 @@ import pytest
 
 from src.audio.voxtral import VoxtralUnavailable
 from src.config import LoggingConfig, Secrets, SourceConfig
+from src.editor.briefing import BriefingSegment
 from src.orchestrator import (
     NO_BRIEFING_SPEECH_S,
     PARIS,
     _build_sources,
     _setup_logging,
+    _told,
     collect_all,
     play_briefing,
     radio_record,
@@ -315,3 +317,10 @@ def test_http_client_logs_never_go_below_error(make_settings, tmp_path, monkeypa
 
     for name in ("urllib3.connectionpool", "urllib3.connection"):
         assert logging.getLogger(name).getEffectiveLevel() == logging.ERROR
+
+
+def test_only_the_articles_the_briefing_cites_are_remembered():
+    segments = [BriefingSegment("intro", "i"), BriefingSegment("news", "a", article=2),
+                BriefingSegment("news", "b", article=9), BriefingSegment("news", "c")]
+
+    assert _told(["first", "second"], segments) == ["second"]

@@ -33,15 +33,17 @@ FORMAT DE SORTIE (JSON strict) :
   "segments": [
     {"type": "intro", "text": "Bonjour, c'est [jour] [date], voici votre briefing du matin."},
     {"type": "weather", "text": "Cote meteo a [ville], [conditions]."},
-    {"type": "news", "text": "Dans l'essentiel aujourd'hui. [transition et resume du 1er sujet actu generale]"},
-    {"type": "news", "text": "[transition et resume du 2e sujet actu generale]"},
-    {"type": "news", "text": "Cote tech maintenant. [transition et resume du 1er sujet tech]"},
-    {"type": "news", "text": "[transition et resume du 2e sujet tech]"},
+    {"type": "news", "article": 4, "text": "Dans l'essentiel aujourd'hui. [transition et resume du 1er sujet actu generale]"},
+    {"type": "news", "article": 9, "text": "[transition et resume du 2e sujet actu generale]"},
+    {"type": "news", "article": 2, "text": "Cote tech maintenant. [transition et resume du 1er sujet tech]"},
+    {"type": "news", "article": 7, "text": "[transition et resume du 2e sujet tech]"},
     {"type": "outro", "text": "Bonne journee, et a demain."}
   ]
 }
 
 IMPORTANT : Chaque article doit etre dans son propre segment "news" (un segment = un sujet). Cela permet d'inserer des pauses entre les sujets.
+
+IMPORTANT : Dans chaque segment "news", "article" est le numero, dans la liste recue, de l'article resume.
 
 IMPORTANT : Retourne UNIQUEMENT du JSON valide, sans commentaire ni markdown."""
 
@@ -52,6 +54,7 @@ MAX_RETRIES = 2
 class BriefingSegment:
     type: str  # "intro", "weather", "news", "outro"
     text: str
+    article: int | None = None  # for news: number of the article in the prompt, from 1
 
 
 def generate_briefing(
@@ -103,7 +106,7 @@ def generate_briefing(
             raw = _extract_json(text)
             data = json.loads(raw)
             return [
-                BriefingSegment(type=s["type"], text=s["text"])
+                BriefingSegment(type=s["type"], text=s["text"], article=_article_number(s))
                 for s in data["segments"]
             ]
         except (json.JSONDecodeError, KeyError, IndexError, anthropic.APIError) as e:
@@ -115,6 +118,11 @@ def generate_briefing(
                 time.sleep(2 ** attempt)
 
     raise RuntimeError("Failed to generate briefing after retries")
+
+
+def _article_number(segment: dict) -> int | None:
+    number = segment.get("article")
+    return number if type(number) is int else None
 
 
 def _extract_json(text: str) -> str:
