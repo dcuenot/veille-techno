@@ -1,0 +1,11 @@
+# Production dependencies. Regenerate requirements.txt with:
+#   uv pip compile requirements.in --python-version 3.12 --universal -o requirements.txt
+feedparser>=6.0,<7.0
+anthropic>=0.40,<1.0
+boto3>=1.35,<2.0
+pydub>=0.25,<1.0
+requests>=2.31,<3.0
+rapidfuzz>=3.6,<4.0
+python-dotenv>=1.0,<2.0
+pyyaml>=6.0,<7.0
+tzdata>=2024.1

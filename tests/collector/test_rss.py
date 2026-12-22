@@ -1,10 +1,9 @@
-from datetime import datetime, timezone, timedelta
-from unittest.mock import patch, MagicMock
+from datetime import datetime, timezone
+from unittest.mock import MagicMock, patch
 
 import requests
 
-from src.collector.rss import RSSSource, LOOKBACK_WINDOW
-
+from src.collector.rss import RSSSource
 
 SAMPLE_FEED = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">

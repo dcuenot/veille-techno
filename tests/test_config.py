@@ -1,9 +1,8 @@
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
-from src.config import load_config, Settings
+from src.config import Settings, load_config
 
 
 def test_load_config_returns_settings(tmp_path: Path):

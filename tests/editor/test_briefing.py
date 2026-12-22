@@ -1,10 +1,10 @@
 import json
 from datetime import datetime, timezone
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 from src.collector.base import Article
+from src.editor.briefing import generate_briefing
 from src.weather.forecast import WeatherData
-from src.editor.briefing import generate_briefing, BriefingSegment
 
 
 def _make_articles(count: int, category: str = "tech") -> list[Article]:

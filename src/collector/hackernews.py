@@ -14,7 +14,9 @@ HN_ITEM_URL = "https://news.ycombinator.com/item?id="
 
 
 class HackerNewsSource(Source):
-    def __init__(self, name: str = "Hacker News", category: str = "tech", min_points: int = 50, timeout: int = 15) -> None:
+    def __init__(
+        self, name: str = "Hacker News", category: str = "tech", min_points: int = 50, timeout: int = 15
+    ) -> None:
         super().__init__(name=name, category=category, timeout=timeout)
         self.min_points = min_points
 

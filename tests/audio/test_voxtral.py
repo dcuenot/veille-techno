@@ -44,7 +44,8 @@ def test_segments_are_spoken_sentence_by_sentence_with_pauses():
 
 
 def test_long_sentences_stay_separate_with_a_short_pause_between():
-    plan = voxtral.speech_plan([BriefingSegment("a", "Une premiere phrase assez longue pour rester seule. Une seconde phrase tout aussi longue que la premiere.")])
+    plan = voxtral.speech_plan([BriefingSegment("a", "Une premiere phrase assez longue pour rester seule. "
+                             "Une seconde phrase tout aussi longue que la premiere.")])
     assert [pause for _, pause in plan] == [voxtral.SENTENCE_PAUSE_S, voxtral.SEGMENT_PAUSE_S]
 
 
@@ -104,7 +105,8 @@ def _seconds(path: Path) -> float:
 
 def test_short_sentences_are_spoken_together_with_the_next_one():
     plan = voxtral.speech_plan([
-        BriefingSegment("a", "Son programme ? Expulsion d'étrangers, patrouille citoyenne et fin du financement public."),
+        BriefingSegment("a", "Son programme ? Expulsion d'étrangers, patrouille citoyenne "
+                             "et fin du financement public."),
         BriefingSegment("b", "Une phrase assez longue pour tenir debout toute seule dans le brief. Ok."),
     ])
     assert [text for text, _ in plan] == [
@@ -114,7 +116,9 @@ def test_short_sentences_are_spoken_together_with_the_next_one():
 
 
 def test_faint_noise_around_the_speech_is_trimmed(tmp_path: Path):
-    noisy = lambda *_: _tone(2.0, lead=0.5, tail=0.5)
+    def noisy(*_):
+        return _tone(2.0, lead=0.5, tail=0.5)
+
     engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=noisy)
     path = engine.synthesize([BriefingSegment("a", "Une phrase de taille normale pour le test.")], "t", 3600)
     # 2 s of speech + 2 x 0.1 s margin + the pause after the sentence

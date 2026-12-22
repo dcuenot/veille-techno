@@ -131,7 +131,7 @@ def split_at_pauses(
     cuts = plan_cuts(levels[: round(end / FRAME_S)])
     bounds = [0.0, *cuts, end]
     chunks: list[Path] = []
-    for i, (start, stop) in enumerate(zip(bounds, bounds[1:])):
+    for i, (start, stop) in enumerate(zip(bounds, bounds[1:], strict=False)):
         chunk = raw.with_name(f"{raw.stem}.alexa-{i + 1}.mp3")
         is_last = i == len(bounds) - 2
         chain = filters

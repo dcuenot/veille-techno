@@ -6,15 +6,15 @@ caller gives a time budget and falls back to Polly when it cannot be met.
 from __future__ import annotations
 
 import array
+import difflib
 import io
 import logging
-import difflib
 import re
 import time
-from urllib.parse import urlsplit, urlunsplit
 import wave
 from pathlib import Path
 from typing import Callable, NamedTuple
+from urllib.parse import urlsplit, urlunsplit
 
 import requests
 

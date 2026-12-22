@@ -1,5 +1,5 @@
 from pathlib import Path
-from unittest.mock import patch, MagicMock, call
+from unittest.mock import MagicMock, patch
 
 from src.audio.polly import PollyTTS, chunk_ssml
 
@@ -112,6 +112,6 @@ def test_polly_retries_on_failure(
     mock_audio_segment.from_mp3.return_value = mock_segment
 
     tts = PollyTTS(voice="Lea", output_dir=str(tmp_path))
-    result = tts.synthesize("<speak>Test.</speak>", "retry-test")
+    tts.synthesize("<speak>Test.</speak>", "retry-test")
 
     assert mock_polly.synthesize_speech.call_count == 2
