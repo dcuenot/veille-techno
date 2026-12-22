@@ -8,6 +8,7 @@ import pytest
 from src.audio.voxtral import VoxtralUnavailable
 from src.config import Secrets, SourceConfig
 from src.orchestrator import (
+    NO_BRIEFING_SPEECH_S,
     PARIS,
     _build_sources,
     collect_all,
@@ -190,8 +191,17 @@ def test_play_without_a_briefing_of_the_day_says_so_and_does_not_wait(make_setti
 
     publisher.play_tts.assert_called_once_with("Pas de briefing ce matin.")
     publisher.notify_failure.assert_called_once()
-    sleep.assert_not_called()
+    sleep.assert_called_once_with(NO_BRIEFING_SPEECH_S)  # the sentence, not a briefing
     publisher.fire_event.assert_called_once_with("veille_techno_play_done", {"chunks": 0, "ok": False})
+
+
+def test_a_record_command_outside_a_slot_is_notified(make_settings, tmp_path):
+    with patch("src.orchestrator.load_config", return_value=make_settings()), \
+            patch("src.orchestrator.HomeAssistantPublisher") as publisher_cls, \
+            patch("src.orchestrator.slot_for", return_value=None):
+        radio_record(tmp_path / "settings.yaml")
+
+    publisher_cls.return_value.notify_failure.assert_called_once()
 
 
 def test_a_refused_playback_is_notified_and_ends_at_once(make_settings, tmp_path):

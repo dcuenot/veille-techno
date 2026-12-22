@@ -40,6 +40,7 @@ DEFAULT_BUDGET_MIN = 75
 BRIEFING_MANIFEST = "latest_briefing.json"
 PLAY_DONE_EVENT = "veille_techno_play_done"
 NO_BRIEFING_MESSAGE = "Pas de briefing ce matin."
+NO_BRIEFING_SPEECH_S = 5  # let the sentence end before the music starts
 
 
 def _get_mp3_duration(mp3_path: Path) -> float:
@@ -280,7 +281,8 @@ def play_briefing(config_path: Path, entities: tuple[str, ...] = ()) -> None:
         briefing = _read_briefing(Path(settings.publisher.ha_media_dir) / BRIEFING_MANIFEST, _today())
         if briefing is None:
             publisher.notify_failure("Aucun briefing du jour à lire")
-            publisher.play_tts(NO_BRIEFING_MESSAGE)
+            if publisher.play_tts(NO_BRIEFING_MESSAGE):
+                time.sleep(NO_BRIEFING_SPEECH_S)
             return
         urls, duration = briefing
         for url in urls:
@@ -357,6 +359,7 @@ def radio_record(config_path: Path, source: str = JOURNAL_SOURCE) -> None:
     slot = slot_for(now)
     if slot is None:
         logger.warning("No franceinfo journal starts around %s, nothing to record", now.strftime("%H:%M:%S"))
+        publisher.notify_failure(f"Journal non enregistré : commande reçue à {now:%H:%M}, hors créneau")
         return
     try:
         record_journal(

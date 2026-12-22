@@ -125,12 +125,14 @@ def play_journal(
                     found = _podcast_chunks(manifests_dir, source, day)
                 else:
                     names = [p.stem for p in manifests_dir.glob("*.json")] if manifests_dir.exists() else []
-                    latest = pick_latest(names, day)
-                    if latest is None:
+                    name = pick_latest(names, day)
+                    if name is None:
                         logger.warning("No journal recorded for %s", day)
                         continue
-                    found = _journal_chunks(manifests_dir, latest)
+                    found = _journal_chunks(manifests_dir, name)
                 chunks += [(str(c["url"]), float(c["duration"])) for c in found]
+                if source == JOURNAL_SOURCE:
+                    latest = name
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 logger.error("Unreadable %s bulletin", source, exc_info=True)
                 failures.append(f"Bulletin {source} illisible")
