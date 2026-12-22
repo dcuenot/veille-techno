@@ -32,6 +32,8 @@ DEFAULT_BUDGET_MIN = 75
 TOLD_FILE = "told_articles.json"
 SOURCES_FILE = "sources_state.json"
 BRIEFING_MANIFEST = "latest_briefing.json"
+BRIEFING_SENSOR = "sensor.veille_techno_briefing"
+NO_CLAUDE_MESSAGE = "Aucun accès Claude : renseigner le token d'abonnement ou la clé API"
 
 
 def _build_sources(settings: Settings) -> list[Source]:
@@ -123,6 +125,11 @@ def _prepare(settings: Settings, budget_min: float) -> None:
 
     publisher = ha_publisher(settings)
 
+    if not (settings.secrets.claude_oauth_token or settings.secrets.anthropic_api_key):
+        logger.error(NO_CLAUDE_MESSAGE)
+        publisher.notify_failure(NO_CLAUDE_MESSAGE)
+        return
+
     try:
         logger.info("Step 1: Collecting articles...")
         sources = _build_sources(settings)
@@ -182,6 +189,7 @@ def _prepare(settings: Settings, budget_min: float) -> None:
 
         day = today()
         mp3_path = synthesize_briefing(settings, segments, ssml, f"briefing-{day}", budget_min * 60)
+        voice = "Voxtral" if mp3_path.suffix == ".wav" else "Polly"
         logger.info("Audio synthesized in %.1fs", time.monotonic() - start)
 
         logger.info("Step 5: Converting for Alexa...")
@@ -218,6 +226,13 @@ def _prepare(settings: Settings, budget_min: float) -> None:
         if not told:
             logger.warning("The briefing cites no article: tomorrow may repeat these stories")
         remember_told(told, media_dir / TOLD_FILE, today_date)
+        publisher.set_state(BRIEFING_SENSOR, datetime.now(PARIS).isoformat(timespec="seconds"), {
+            "friendly_name": "Dernier briefing",
+            "device_class": "timestamp",
+            "duree_secondes": int(total_duration),
+            "voix": voice,
+            "sources_sans_article": sorted(name for name, count in counts.items() if not count),
+        })
         logger.info("=== Prepare complete ===")
 
     except Exception as e:

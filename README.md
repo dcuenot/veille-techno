@@ -78,8 +78,8 @@ L'add-on ecoute les commandes via `hassio.addon_stdin` :
 |----------|-------------|
 | `prepare` | Collecte les news, genere le briefing audio, upload sur S3 |
 | `prepare:<minutes>` | Idem, avec le temps maximal laisse a Voxtral avant secours Polly |
-| `play` | Joue le briefing sur les entites configurees |
-| `play:entity1,entity2` | Joue sur des entites specifiques (override config) |
+| `check` | Teste chaque service et affiche le resultat dans une notification |
+| `play:entity1,entity2` | Joue le briefing du jour sur ces enceintes |
 | `radio_record` | Enregistre le journal franceinfo qui commence |
 | `radio_record:eco,sport` | Recupere le dernier flash eco (du jour) et franceinfo sports (week-end, moins de 24 h) |
 | `radio_play:<entite>` | Joue le dernier journal franceinfo du jour |
@@ -193,7 +193,7 @@ python -m pytest --cov=src --cov-report=term-missing -v
 
 ```bash
 set -a; . ./.env; set +a
-python -m src --options config/options.json dry-run
+python -m src --options config/options.json check
 ```
 
 ## Cout estime

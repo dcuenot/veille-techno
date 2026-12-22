@@ -8,6 +8,8 @@ venv/
 # Secrets
 .env
 config/options.json
+logs/
+media/
 
 # Output
 output/

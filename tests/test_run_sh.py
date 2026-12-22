@@ -48,7 +48,7 @@ def calls(tmp_path: Path) -> list[str]:
 
 
 @pytest.mark.parametrize("command, expected", [
-    ("play", "play"),
+    ("check", "check"),
     ('"play:media_player.a,media_player.b"', "play --entities media_player.a,media_player.b"),
     ("prepare", "prepare --budget-minutes 75"),
     ("prepare:40", "prepare --budget-minutes 40"),
@@ -89,8 +89,8 @@ def test_a_command_is_not_held_back_by_a_playing_briefing(tmp_path):
 
 
 def test_a_failed_command_is_logged_and_the_next_one_still_runs(tmp_path):
-    result = run_addon(tmp_path, "play\nprepare\n", fake_body="exit 1")
+    result = run_addon(tmp_path, "check\nprepare\n", fake_body="exit 1")
 
     assert result.returncode == 0
-    assert "Command failed: play" in result.stdout
-    assert sorted(calls(tmp_path)) == ["play", "prepare --budget-minutes 75"]
+    assert "Command failed: check" in result.stdout
+    assert sorted(calls(tmp_path)) == ["check", "prepare --budget-minutes 75"]

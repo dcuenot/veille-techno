@@ -1,8 +1,8 @@
 name: "Veille Techno"
 description: "Briefing matinal audio automatise — collecte de news, editorialisation par IA, synthese vocale, diffusion sur Echo via Home Assistant."
-version: "1.5.4"
+version: "1.6.0"
 slug: "veille_techno"
-url: "https://github.com/tmp/veille-techno"
+url: "https://github.com/dcuenot/veille-techno"
 arch:
   - aarch64
   - amd64
@@ -33,7 +33,7 @@ options:
   log_level: "INFO"
 
 schema:
-  anthropic_api_key: password
+  anthropic_api_key: "password?"
   claude_oauth_token: "password?"
   aws_access_key_id: password
   aws_secret_access_key: password

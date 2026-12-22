@@ -1,0 +1,42 @@
+configuration:
+  anthropic_api_key:
+    name: Clé API Anthropic
+    description: Facultative si le token d'abonnement est renseigné. Sert de secours.
+  claude_oauth_token:
+    name: Token d'abonnement Claude
+    description: Obtenu avec « claude setup-token », sans espace ni retour à la ligne.
+  aws_access_key_id:
+    name: Identifiant de clé AWS
+    description: Utilisateur IAM limité à Polly et au dossier veille-techno/ du bucket.
+  aws_secret_access_key:
+    name: Clé secrète AWS
+  aws_default_region:
+    name: Région AWS
+  owm_api_key:
+    name: Clé OpenWeatherMap
+  polly_voice:
+    name: Voix Polly
+    description: Voix de secours quand Voxtral ne répond pas.
+  voxtral_url:
+    name: Serveur Voxtral
+    description: Adresse du serveur de synthèse vocale. Vide pour n'utiliser que Polly.
+  weather_city:
+    name: Ville
+  weather_lat:
+    name: Latitude
+  weather_lon:
+    name: Longitude
+  s3_bucket:
+    name: Bucket S3
+    description: Héberge les MP3 lus par les enceintes.
+  editor_model:
+    name: Modèle de rédaction
+  fallback_model:
+    name: Modèle de secours
+    description: Utilisé par l'API quand l'abonnement échoue. Vide pour garder le modèle de rédaction.
+  max_general_news:
+    name: Nombre d'actualités générales
+  max_tech_news:
+    name: Nombre d'actualités tech
+  log_level:
+    name: Détail du journal

@@ -5,7 +5,7 @@ import argparse
 import os
 from pathlib import Path
 
-from src.commands.dry_run import run_dry_run
+from src.commands.check import run_check
 from src.commands.play import play_briefing
 from src.commands.prepare import DEFAULT_BUDGET_MIN, run_pipeline
 from src.commands.radio import radio_play, radio_record
@@ -31,7 +31,7 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     play = commands.add_parser("play", help="Play today's briefing")
-    play.add_argument("--entities", type=_list, default=(), help="Comma-separated media_player ids")
+    play.add_argument("--entities", type=_list, required=True, help="Comma-separated media_player ids")
 
     record = commands.add_parser("radio-record", help="Record the bulletins starting now")
     listen = commands.add_parser("radio-play", help="Play today's bulletins")
@@ -41,7 +41,7 @@ def _parser() -> argparse.ArgumentParser:
             "--sources", type=_list, default=(JOURNAL_SOURCE,), help="In order: franceinfo, eco, sport"
         )
 
-    commands.add_parser("dry-run", help="Check the configuration")
+    commands.add_parser("check", help="Try every service and report in Home Assistant")
     return parser
 
 
@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "radio-play":
         radio_play(args.options, entities=args.entities, sources=args.sources)
     else:
-        run_dry_run(args.options)
+        run_check(args.options)
 
 
 if __name__ == "__main__":

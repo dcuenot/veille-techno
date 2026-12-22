@@ -9,11 +9,11 @@ APP_DIR="${APP_DIR:-/app}"
 MEDIA_DIR="${MEDIA_DIR:-/media/veille-techno}"
 
 # Read options via jq
-ANTHROPIC_API_KEY=$(jq -r '.anthropic_api_key' "$OPTIONS_FILE")
-AWS_ACCESS_KEY_ID=$(jq -r '.aws_access_key_id' "$OPTIONS_FILE")
-AWS_SECRET_ACCESS_KEY=$(jq -r '.aws_secret_access_key' "$OPTIONS_FILE")
-AWS_DEFAULT_REGION=$(jq -r '.aws_default_region' "$OPTIONS_FILE")
-OWM_API_KEY=$(jq -r '.owm_api_key' "$OPTIONS_FILE")
+ANTHROPIC_API_KEY=$(jq -r '.anthropic_api_key // ""' "$OPTIONS_FILE")
+AWS_ACCESS_KEY_ID=$(jq -r '.aws_access_key_id // ""' "$OPTIONS_FILE")
+AWS_SECRET_ACCESS_KEY=$(jq -r '.aws_secret_access_key // ""' "$OPTIONS_FILE")
+AWS_DEFAULT_REGION=$(jq -r '.aws_default_region // "eu-west-3"' "$OPTIONS_FILE")
+OWM_API_KEY=$(jq -r '.owm_api_key // ""' "$OPTIONS_FILE")
 CLAUDE_CODE_OAUTH_TOKEN=$(jq -r '.claude_oauth_token // ""' "$OPTIONS_FILE")
 export ANTHROPIC_API_KEY
 export CLAUDE_CODE_OAUTH_TOKEN
@@ -50,9 +50,9 @@ while read -r CMD; do
       echo "Received play command for entities: ${ENTITIES}"
       orchestrate play --entities "${ENTITIES}"
       ;;
-    play)
-      echo "Received play command"
-      orchestrate play
+    check)
+      echo "Received check command"
+      orchestrate check
       ;;
     radio_record|radio_record:*)
       # "radio_record:eco,sport" fetches the latest episode of those bulletins.
@@ -78,7 +78,7 @@ while read -r CMD; do
       orchestrate prepare --budget-minutes "${BUDGET:-75}"
       ;;
     *)
-      echo "Unknown command: $CMD (valid: play, prepare, radio_record[:sources], radio_play:<entities>[:sources])"
+      echo "Unknown command: $CMD (valid: check, play:<entities>, prepare, radio_record[:sources], radio_play:<entities>[:sources])"
       ;;
   esac
 done
