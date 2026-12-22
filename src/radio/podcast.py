@@ -16,6 +16,7 @@ from typing import Callable
 import feedparser
 import requests
 
+from src.files import write_json_atomic
 from src.publisher.s3 import upload_to_s3
 from src.radio.journal import PODCAST_DIR, S3_PREFIX, _duration
 from src.radio.split import split_at_pauses
@@ -122,8 +123,6 @@ def record_podcast(
     for path in [raw, *chunks]:
         path.unlink(missing_ok=True)
 
-    manifest.parent.mkdir(parents=True, exist_ok=True)
-    manifest.write_text(json.dumps({"day": day, "episode": episode.url, "chunks": entries}),
-                        encoding="utf-8")
+    write_json_atomic(manifest, {"day": day, "episode": episode.url, "chunks": entries})
     logger.info("Podcast %s ready (%d chunk(s))", name, len(entries))
     return manifest

@@ -106,3 +106,32 @@ def test_play_journal_without_recording_still_fires_done(tmp_path: Path):
     assert play_journal(tmp_path / "radio", "2026-12-03", publisher, sleep=MagicMock()) is None
     publisher.play_tts.assert_not_called()
     publisher.fire_event.assert_called_once_with(DONE_EVENT, {"journal": None})
+
+
+def test_an_unreadable_bulletin_is_skipped_notified_and_done_still_fires(tmp_path: Path):
+    radio = tmp_path / "radio"
+    _manifest(radio, "2026-12-03_0730", ["u1"])
+    (radio / "podcasts").mkdir()
+    (radio / "podcasts" / "eco.json").write_text("{broken")
+    publisher = MagicMock()
+
+    play_journal(radio, "2026-12-03", publisher, sleep=MagicMock(), sources=("eco", "franceinfo"))
+
+    publisher.play_tts.assert_called_once_with("<audio src='u1'/>")
+    publisher.fire_event.assert_called_once()
+    publisher.notify_failure.assert_called_once()
+
+
+def test_a_refused_radio_playback_stops_notifies_and_fires_done(tmp_path: Path):
+    radio = tmp_path / "radio"
+    _manifest(radio, "2026-12-03_0730", ["u1", "u2"])
+    publisher = MagicMock()
+    publisher.play_tts.return_value = False
+    sleep = MagicMock()
+
+    play_journal(radio, "2026-12-03", publisher, sleep=sleep)
+
+    publisher.play_tts.assert_called_once()
+    sleep.assert_not_called()
+    publisher.fire_event.assert_called_once()
+    publisher.notify_failure.assert_called_once()

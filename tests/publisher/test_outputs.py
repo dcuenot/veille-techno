@@ -17,7 +17,7 @@ def publisher(tmp_path: Path) -> HomeAssistantPublisher:
 
 @patch("src.publisher.homeassistant.requests.post")
 def test_play_tts_targets_every_entity(post: MagicMock, tmp_path):
-    publisher(tmp_path).play_tts("<audio src='u'/>")
+    assert publisher(tmp_path).play_tts("<audio src='u'/>") is True
 
     assert post.call_args.args == ("http://ha/api/services/notify/alexa_media",)
     assert post.call_args.kwargs["headers"]["Authorization"] == "Bearer tok"
@@ -33,9 +33,16 @@ def test_play_tts_survives_a_refusal(post: MagicMock, tmp_path, caplog):
     post.return_value = MagicMock(status_code=500)
     post.return_value.raise_for_status.side_effect = requests.exceptions.HTTPError()
 
-    publisher(tmp_path).play_tts("hello")
+    assert publisher(tmp_path).play_tts("hello") is False
 
     assert "HTTP 500" in caplog.text
+
+
+@patch("src.publisher.homeassistant.requests.post")
+def test_play_tts_reports_an_unreachable_home_assistant(post: MagicMock, tmp_path):
+    post.side_effect = requests.exceptions.ConnectionError()
+
+    assert publisher(tmp_path).play_tts("hello") is False
 
 
 @patch("src.publisher.homeassistant.requests.post")

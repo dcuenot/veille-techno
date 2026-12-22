@@ -1,10 +1,23 @@
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from src.audio.voxtral import VoxtralUnavailable
 from src.config import Secrets, SourceConfig
-from src.orchestrator import _build_sources, collect_all, play_briefing, run_dry_run, run_pipeline, synthesize_briefing
+from src.orchestrator import (
+    PARIS,
+    _build_sources,
+    collect_all,
+    play_briefing,
+    radio_record,
+    run_dry_run,
+    run_pipeline,
+    synthesize_briefing,
+)
+from src.radio.slots import Slot
 
 
 @patch("src.orchestrator._get_mp3_duration", return_value=120.0)
@@ -61,13 +74,10 @@ def test_pipeline_runs_end_to_end(
     mock_polly.synthesize.assert_called_once()
     mock_convert.assert_called_once()
     assert mock_upload.call_count == 2
-    # Verify S3 URLs saved to file (one per line)
-    url_file = tmp_path / "ha" / "latest_briefing_url.txt"
-    assert url_file.exists()
-    urls = url_file.read_text(encoding="utf-8").strip().splitlines()
-    assert len(urls) == 2
-    assert "alexa-1" in urls[0]
-    assert "alexa-2" in urls[1]
+    manifest = json.loads((tmp_path / "ha" / "latest_briefing.json").read_text(encoding="utf-8"))
+    assert manifest["day"] == datetime.now(PARIS).date().isoformat()
+    assert manifest["duration"] == 240
+    assert [url[-11:] for url in manifest["urls"]] == ["alexa-1.mp3", "alexa-2.mp3"]
 
 
 @patch("src.orchestrator.HomeAssistantPublisher")
@@ -140,25 +150,57 @@ def test_dry_run_all_ok(mock_load_config, mock_weather, tmp_path, make_settings,
     assert "Dry run OK" in caplog.text
 
 
-@patch("src.orchestrator.HomeAssistantPublisher")
-@patch("src.orchestrator.load_config")
-def test_play_briefing_sends_tts(mock_load_config, mock_publisher_cls, tmp_path, make_settings):
-    mock_load_config.return_value = make_settings()
-    # Create the URL file with 2 chunks
+URLS = ["https://b.example/briefing-1.mp3", "https://b.example/briefing-2.mp3"]
+
+
+def _play(make_settings, tmp_path, day=None, accepted=True, manifest=None):
+    """Run play_briefing against a manifest; return the publisher mock and the sleeps."""
+    day = day or datetime.now(PARIS).date().isoformat()
     ha_dir = tmp_path / "ha"
     ha_dir.mkdir(parents=True)
-    url1 = "https://bucket.s3.us-east-2.amazonaws.com/veille-techno/briefing.alexa-1.mp3"
-    url2 = "https://bucket.s3.us-east-2.amazonaws.com/veille-techno/briefing.alexa-2.mp3"
-    (ha_dir / "latest_briefing_url.txt").write_text(f"{url1}\n{url2}", encoding="utf-8")
+    if manifest is None:
+        manifest = json.dumps({"day": day, "duration": 600, "urls": URLS})
+    if manifest:
+        (ha_dir / "latest_briefing.json").write_text(manifest, encoding="utf-8")
+    with patch("src.orchestrator.load_config", return_value=make_settings()), \
+            patch("src.orchestrator.HomeAssistantPublisher") as publisher_cls, \
+            patch("src.orchestrator.time.sleep") as sleep:
+        publisher = publisher_cls.return_value
+        publisher.play_tts.return_value = accepted
+        play_briefing(config_path=tmp_path / "settings.yaml", entities=("media_player.chambre",))
+    return publisher, sleep
 
-    mock_publisher = MagicMock()
-    mock_publisher_cls.return_value = mock_publisher
 
-    play_briefing(config_path=tmp_path / "settings.yaml", entities=("media_player.chambre",))
+def test_play_sends_every_chunk_waits_and_fires_the_event(make_settings, tmp_path):
+    publisher, sleep = _play(make_settings, tmp_path)
 
-    assert mock_publisher.play_tts.call_count == 2
-    mock_publisher.play_tts.assert_any_call(f"<audio src='{url1}'/>")
-    mock_publisher.play_tts.assert_any_call(f"<audio src='{url2}'/>")
+    assert [c.args[0] for c in publisher.play_tts.call_args_list] == [f"<audio src='{u}'/>" for u in URLS]
+    sleep.assert_called_once_with(600)
+    publisher.fire_event.assert_called_once_with("veille_techno_play_done", {"chunks": 2, "ok": True})
+    publisher.notify_failure.assert_not_called()
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"day": "2026-01-01"},       # yesterday's briefing is never replayed
+    {"manifest": ""},            # nothing prepared
+    {"manifest": "{broken"},
+])
+def test_play_without_a_briefing_of_the_day_says_so_and_does_not_wait(make_settings, tmp_path, kwargs):
+    publisher, sleep = _play(make_settings, tmp_path, **kwargs)
+
+    publisher.play_tts.assert_called_once_with("Pas de briefing ce matin.")
+    publisher.notify_failure.assert_called_once()
+    sleep.assert_not_called()
+    publisher.fire_event.assert_called_once_with("veille_techno_play_done", {"chunks": 0, "ok": False})
+
+
+def test_a_refused_playback_is_notified_and_ends_at_once(make_settings, tmp_path):
+    publisher, sleep = _play(make_settings, tmp_path, accepted=False)
+
+    publisher.play_tts.assert_called_once()
+    publisher.notify_failure.assert_called_once()
+    sleep.assert_not_called()
+    publisher.fire_event.assert_called_once_with("veille_techno_play_done", {"chunks": 0, "ok": False})
 
 
 @patch("src.orchestrator.HomeAssistantPublisher")
@@ -166,22 +208,20 @@ def test_play_briefing_sends_tts(mock_load_config, mock_publisher_cls, tmp_path,
 def test_play_briefing_without_entities_aborts(mock_load_config, mock_publisher_cls, tmp_path, make_settings):
     mock_load_config.return_value = make_settings()
 
-    # No entities provided — should abort without creating publisher
     play_briefing(config_path=tmp_path / "settings.yaml")
 
     mock_publisher_cls.assert_not_called()
 
 
-@patch("src.orchestrator.HomeAssistantPublisher")
-@patch("src.orchestrator.load_config")
-def test_play_briefing_no_url_file(mock_load_config, mock_publisher_cls, tmp_path, make_settings):
-    mock_load_config.return_value = make_settings()
-    mock_publisher = MagicMock()
-    mock_publisher_cls.return_value = mock_publisher
+@pytest.mark.parametrize("source, recorder", [("franceinfo", "record_journal"), ("eco", "record_podcast")])
+def test_a_failed_recording_is_notified(make_settings, tmp_path, source, recorder):
+    with patch("src.orchestrator.load_config", return_value=make_settings()), \
+            patch("src.orchestrator.HomeAssistantPublisher") as publisher_cls, \
+            patch("src.orchestrator.slot_for", return_value=Slot("0800", 700)), \
+            patch(f"src.orchestrator.{recorder}", side_effect=RuntimeError("boom")):
+        radio_record(tmp_path / "settings.yaml", source)
 
-    play_briefing(config_path=tmp_path / "settings.yaml", entities=("media_player.chambre",))
-
-    mock_publisher.play_tts.assert_not_called()
+    publisher_cls.return_value.notify_failure.assert_called_once()
 
 
 def test_collect_all_handles_source_failure():

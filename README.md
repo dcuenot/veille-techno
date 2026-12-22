@@ -117,6 +117,10 @@ action:
 
 #### 3. Spotify apres le briefing
 
+L'evenement `veille_techno_play_done` part aussi quand rien n'a pu etre joue (`ok: false`) :
+pas de briefing du jour (l'enceinte l'annonce) ou lecture refusee. Une notification
+Home Assistant donne alors la raison.
+
 ```yaml
 alias: "Veille Techno - Spotify"
 trigger:

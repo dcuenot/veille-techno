@@ -53,7 +53,7 @@ class HomeAssistantPublisher:
         # Trigger playback via HA API
         self._play_on_echo(s3_url)
 
-    def play_tts(self, text: str) -> None:
+    def play_tts(self, text: str) -> bool:
         """Send briefing text via notify.alexa_media TTS to all entities simultaneously."""
         url = f"{self.ha_url}/api/services/notify/alexa_media"
         targets = list(self.media_player_entities)
@@ -73,10 +73,12 @@ class HomeAssistantPublisher:
             )
             response.raise_for_status()
             logger.info("TTS triggered on %s (%d chars)", targets, len(text))
+            return True
         except requests.exceptions.HTTPError:
             logger.error("TTS failed on %s: HTTP %s", targets, response.status_code)
         except requests.exceptions.RequestException:
             logger.error("TTS failed on %s: connection error", targets, exc_info=True)
+        return False
 
     def fire_event(self, event_type: str, event_data: dict | None = None) -> None:
         """Fire a custom event on HA event bus."""
