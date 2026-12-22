@@ -16,9 +16,10 @@ from typing import Callable
 import feedparser
 import requests
 
+from src.audio.probe import mp3_duration
 from src.files import write_json_atomic
 from src.publisher.s3 import upload_to_s3
-from src.radio.journal import PODCAST_DIR, S3_PREFIX, _duration
+from src.radio.journal import PODCAST_DIR, S3_PREFIX
 from src.radio.split import split_at_pauses
 
 logger = logging.getLogger(__name__)
@@ -94,7 +95,7 @@ def record_podcast(
     download: Callable[[str, Path], None] = _download,
     convert: Callable[[Path], list[Path]] = lambda raw: split_at_pauses(raw, filters=LOUDNESS_FILTER),
     upload: Callable = upload_to_s3,
-    duration_of: Callable[[Path], float] = _duration,
+    duration_of: Callable[[Path], float] = mp3_duration,
 ) -> Path | None:
     """Prepare the latest episode of source `name`; return its manifest, if any."""
     source = SOURCES[name]

@@ -1,13 +1,9 @@
-"""Split a recorded journal into Alexa chunks at natural pauses.
+"""Split an audio file into Alexa chunks at natural pauses.
 
-Alexa plays one <audio> clip of at most 240 s, so a journal is played as a
+Alexa plays one <audio> clip of at most 240 s, so longer audio is played as a
 sequence of chunks with a short gap between them. Cutting where the speaker
 pauses (the longest quiet run in the allowed window) hides that gap instead
 of landing mid-word every 230 s.
-
-The recording window is longer than the journal (it must cover the longest
-one), so the journal end is the longest clear pause in the last part of the
-recording; the last chunk stops there and always fades out.
 """
 from __future__ import annotations
 
@@ -17,14 +13,12 @@ import subprocess
 from pathlib import Path
 from typing import Callable
 
-from src.audio.polly import ALEXA_ENCODE_ARGS, ALEXA_MAX_DURATION_S
-
+ALEXA_MAX_DURATION_S = 230  # Alexa <audio> limit is 240s, keep margin
+ALEXA_ENCODE_ARGS = ["-ac", "2", "-codec:a", "libmp3lame", "-b:a", "48k", "-ar", "16000"]
 FRAME_S = 0.05
 MIN_CHUNK_S = 150.0
 QUIET_RATIO = 0.3  # a frame is quiet below 30 % of the median level
 PCM_RATE = 8000
-END_SEARCH_RATIO = 0.2  # journal end is looked for in the last 20 % (hour: 560-700 s)
-END_MIN_PAUSE_S = 0.8  # longer than pauses between sentences (<= 0.6 s measured)
 FADE_S = 3
 # The franceinfo stream plays quieter than the briefing (about -19 LUFS against
 # -17): +7 dB (louder than the briefing, on request), a limiter holding peaks at -1.5 dBFS.
@@ -48,26 +42,6 @@ def quiet_runs(levels: list[float], threshold: float) -> list[tuple[int, int]]:
 
 def _threshold(levels: list[float], ratio: float) -> float:
     return ratio * sorted(levels)[len(levels) // 2]
-
-
-def plan_end(
-    levels: list[float],
-    frame_s: float = FRAME_S,
-    search_ratio: float = END_SEARCH_RATIO,
-    min_pause_s: float = END_MIN_PAUSE_S,
-    ratio: float = QUIET_RATIO,
-) -> float | None:
-    """Time (s) where the journal ends, or None when no clear pause is found."""
-    if not levels:
-        return None
-    lo = round(len(levels) * (1 - search_ratio))
-    runs = [(max(a, lo), b) for a, b in quiet_runs(levels, _threshold(levels, ratio)) if b > lo]
-    if not runs:
-        return None
-    a, b = max(runs, key=lambda r: (r[1] - r[0], r[0]))
-    if (b - a) * frame_s < min_pause_s:
-        return None
-    return round((a + b) / 2 * frame_s, 3)
 
 
 def plan_cuts(
@@ -117,25 +91,23 @@ def split_at_pauses(
     raw: Path,
     run: Callable = subprocess.run,
     levels_of: Callable[[Path], list[float]] = _levels,
-    trim_end: bool = False,
     filters: str = GAIN_FILTER,
+    fade: bool = True,
 ) -> list[Path]:
     """Encode raw into Alexa chunks cut at pauses; return chunk paths in order.
 
-    The last chunk fades out. With trim_end it stops at the detected journal
-    end; off by default since it cut an interview answer (2026-12-03 15h).
+    With `fade`, the last chunk fades out: a recording may stop mid-sentence.
     """
     levels = levels_of(raw)
-    full = round(len(levels) * FRAME_S, 3)
-    end = (plan_end(levels) or full) if trim_end else full
-    cuts = plan_cuts(levels[: round(end / FRAME_S)])
+    end = round(len(levels) * FRAME_S, 3)
+    cuts = plan_cuts(levels)
     bounds = [0.0, *cuts, end]
     chunks: list[Path] = []
     for i, (start, stop) in enumerate(zip(bounds, bounds[1:], strict=False)):
         chunk = raw.with_name(f"{raw.stem}.alexa-{i + 1}.mp3")
         is_last = i == len(bounds) - 2
         chain = filters
-        if is_last:
+        if is_last and fade:
             chain += f",afade=t=out:st={max(stop - start - FADE_S, 0):.3f}:d={FADE_S}"
         # Input seeking: timestamps restart at 0 for each chunk (the fade
         # offset is relative to the chunk, not to the raw recording).

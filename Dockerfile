@@ -1,4 +1,4 @@
-ARG BUILD_FROM
+ARG BUILD_FROM=ghcr.io/home-assistant/base:3.21
 FROM ${BUILD_FROM}
 
 RUN apk add --no-cache \
@@ -7,7 +7,6 @@ RUN apk add --no-cache \
     ffmpeg \
     nodejs \
     npm \
-    dcron \
     jq
 
 # Claude CLI for the subscription backend (pinned, self-updates off).
@@ -21,7 +20,7 @@ COPY requirements.txt .
 RUN pip3 install --no-cache-dir --break-system-packages -r requirements.txt
 
 COPY src/ src/
-COPY config/settings.example.yaml config/settings.example.yaml
+COPY config/sources.yaml config/sources.yaml
 COPY run.sh /
 
 RUN chmod a+x /run.sh

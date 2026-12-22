@@ -177,9 +177,9 @@ action:
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 cp .env.example .env
-cp config/settings.example.yaml config/settings.yaml
+cp config/options.example.json config/options.json
 ```
 
 ### Tests
@@ -192,7 +192,8 @@ python -m pytest --cov=src --cov-report=term-missing -v
 ### Dry-run
 
 ```bash
-python -m src.orchestrator --dry-run --config config/settings.yaml
+set -a; . ./.env; set +a
+python -m src --options config/options.json dry-run
 ```
 
 ## Cout estime

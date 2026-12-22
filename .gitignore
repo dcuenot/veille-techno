@@ -7,7 +7,7 @@ venv/
 
 # Secrets
 .env
-config/settings.yaml
+config/options.json
 
 # Output
 output/

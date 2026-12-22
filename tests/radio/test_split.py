@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from src.radio.split import FADE_S, GAIN_FILTER, plan_cuts, plan_end, quiet_runs, split_at_pauses
+from src.radio.split import GAIN_FILTER, plan_cuts, quiet_runs, split_at_pauses
 
 LOUD, QUIET = 1.0, 0.05
 
@@ -13,9 +13,6 @@ def _levels(seconds: float, pauses: dict[float, float], frame_s: float = 0.05) -
         for k in range(round(seconds / frame_s))
     ]
 
-
-def test_quiet_runs_returns_start_and_end_frames():
-    assert quiet_runs([1, 0, 0, 1, 0], threshold=0.5) == [(1, 3), (4, 5)]
 
 
 def test_short_audio_is_not_cut():
@@ -44,15 +41,6 @@ def test_every_chunk_fits_alexa_limit():
     assert all(b - a <= 230 for a, b in zip(bounds, bounds[1:], strict=False))
 
 
-def test_end_is_the_long_pause_where_the_journal_hands_over():
-    # Journal ends at 620 s (1 s pause); the next programme follows.
-    levels = _levels(700, {300: 1.5, 620: 1.0, 660: 0.3})
-    assert plan_end(levels, frame_s=0.05) == 620.5
-
-
-def test_end_keeps_everything_without_a_clear_pause():
-    levels = _levels(700, {600: 0.4, 650: 0.5})
-    assert plan_end(levels, frame_s=0.05) is None
 
 
 def _fake_run(calls):
@@ -97,19 +85,6 @@ def test_by_default_last_chunk_keeps_the_whole_recording_with_a_fade(tmp_path: P
     assert "afade" in last[last.index("-af") + 1]
 
 
-def test_last_chunk_stops_at_the_journal_end_with_a_fade(tmp_path: Path):
-    calls = []
-    split_at_pauses(
-        tmp_path / "j.mp3", run=_fake_run(calls),
-        levels_of=lambda p: _levels(700, {200: 1.0, 400: 1.0, 620: 1.0}), trim_end=True,
-    )
-
-    last = calls[-1]
-    start = float(last[last.index("-ss") + 1])
-    assert last[last.index("-to") + 1] == "620.500"
-    fade_start = 620.5 - start - FADE_S
-    assert last[last.index("-af") + 1] == f"{GAIN_FILTER},afade=t=out:st={fade_start:.3f}:d={FADE_S}"
-
 
 def test_custom_filters_replace_the_default_gain(tmp_path: Path):
     calls = []
@@ -118,3 +93,7 @@ def test_custom_filters_replace_the_default_gain(tmp_path: Path):
         filters="loudnorm=I=-16",
     )
     assert calls[0][calls[0].index("-af") + 1].startswith("loudnorm=I=-16,afade")
+
+
+def test_quiet_runs_are_the_frames_below_the_threshold():
+    assert quiet_runs([5, 1, 1, 5, 1], threshold=2) == [(1, 3), (4, 5)]

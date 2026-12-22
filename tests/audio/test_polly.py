@@ -72,46 +72,29 @@ def test_chunk_ssml_preserves_prosody_with_breaks():
         assert "</prosody></speak>" in chunk
 
 
-@patch("src.audio.polly.AudioSegment")
+@patch("src.audio.polly.chunk_ssml", return_value=["a", "b"])
 @patch("src.audio.polly.boto3.client")
-def test_polly_synthesize_creates_mp3(
-    mock_boto_client: MagicMock, mock_audio_segment: MagicMock, tmp_path: Path
-):
-    mock_polly = MagicMock()
-    mock_boto_client.return_value = mock_polly
-    mock_polly.synthesize_speech.return_value = {
-        "AudioStream": MagicMock(read=MagicMock(return_value=b"fake-audio"))
-    }
+def test_polly_writes_the_parts_in_order(mock_boto_client: MagicMock, _chunk, tmp_path: Path):
+    mock_polly = mock_boto_client.return_value
+    mock_polly.synthesize_speech.side_effect = [
+        {"AudioStream": MagicMock(read=MagicMock(return_value=part))} for part in (b"one-", b"two")
+    ]
 
-    mock_segment = MagicMock()
-    mock_audio_segment.from_mp3.return_value = mock_segment
-    mock_segment.__add__ = MagicMock(return_value=mock_segment)
+    result = PollyTTS(voice="Lea", output_dir=str(tmp_path)).synthesize("<speak/>", "test-briefing")
 
-    tts = PollyTTS(voice="Lea", output_dir=str(tmp_path))
-    ssml = "<speak>Bonjour.</speak>"
-    result = tts.synthesize(ssml, "test-briefing")
-
-    assert result.suffix == ".mp3"
-    mock_polly.synthesize_speech.assert_called_once()
-    mock_segment.export.assert_called_once()
+    assert result == tmp_path / "test-briefing.mp3"
+    assert result.read_bytes() == b"one-two"
 
 
-@patch("src.audio.polly.AudioSegment")
+@patch("src.audio.polly.time.sleep")
 @patch("src.audio.polly.boto3.client")
-def test_polly_retries_on_failure(
-    mock_boto_client: MagicMock, mock_audio_segment: MagicMock, tmp_path: Path
-):
-    mock_polly = MagicMock()
-    mock_boto_client.return_value = mock_polly
+def test_polly_retries_on_failure(mock_boto_client: MagicMock, _sleep, tmp_path: Path):
+    mock_polly = mock_boto_client.return_value
     mock_polly.synthesize_speech.side_effect = [
         Exception("Transient error"),
         {"AudioStream": MagicMock(read=MagicMock(return_value=b"audio"))},
     ]
 
-    mock_segment = MagicMock()
-    mock_audio_segment.from_mp3.return_value = mock_segment
-
-    tts = PollyTTS(voice="Lea", output_dir=str(tmp_path))
-    tts.synthesize("<speak>Test.</speak>", "retry-test")
+    PollyTTS(voice="Lea", output_dir=str(tmp_path)).synthesize("<speak>Test.</speak>", "retry-test")
 
     assert mock_polly.synthesize_speech.call_count == 2

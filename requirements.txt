@@ -50,8 +50,6 @@ pydantic==2.14.4
     # via anthropic
 pydantic-core==2.50.5
     # via pydantic
-pydub==0.25.1
-    # via -r requirements.in
 python-dateutil==4.0.0
     # via botocore
 python-dotenv==1.2.4
