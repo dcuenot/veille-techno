@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -6,11 +7,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.audio.voxtral import VoxtralUnavailable
-from src.config import Secrets, SourceConfig
+from src.config import LoggingConfig, Secrets, SourceConfig
 from src.orchestrator import (
     NO_BRIEFING_SPEECH_S,
     PARIS,
     _build_sources,
+    _setup_logging,
     collect_all,
     play_briefing,
     radio_record,
@@ -303,3 +305,13 @@ def test_voxtral_audio_is_cut_at_pauses_and_polly_audio_keeps_its_converter(mock
     assert to_alexa_chunks(Path("b.wav")) == ["chunk"]
     mock_split.assert_called_once_with(Path("b.wav"), filters=VOXTRAL_LOUDNESS)
     assert to_alexa_chunks(Path("b.mp3")) == ["polly-chunk"]
+
+
+def test_http_client_logs_never_go_below_error(make_settings, tmp_path, monkeypatch):
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    monkeypatch.setattr(logging.getLogger(), "level", logging.WARNING)
+
+    _setup_logging(make_settings(logging=LoggingConfig(level="DEBUG", log_dir=str(tmp_path / "logs"))))
+
+    for name in ("urllib3.connectionpool", "urllib3.connection"):
+        assert logging.getLogger(name).getEffectiveLevel() == logging.ERROR
