@@ -9,6 +9,7 @@ from typing import Callable
 import anthropic
 import boto3
 import requests
+from botocore.exceptions import BotoCoreError
 
 from src.audio.voxtral import check_url, fetch_speech, transcriber
 from src.commands.common import ha_publisher, setup_logging
@@ -73,6 +74,7 @@ def _s3(settings: Settings) -> str:
         response = requests.get(url, timeout=15)
         if response.status_code != 200:
             raise RuntimeError(f"lecture publique refusée (HTTP {response.status_code})")
+        boto3.client("s3").list_objects_v2(Bucket=bucket, Prefix=PUBLIC_PREFIX, MaxKeys=1)  # cleanup needs it
     finally:
         key = url[url.index(PUBLIC_PREFIX):]
         boto3.client("s3").delete_object(Bucket=bucket, Key=key)
@@ -111,8 +113,9 @@ def run_check(config_path: Path) -> None:
         try:
             lines.append(f"✅ {name} : {run()}")
         except Exception as error:
-            # The text of a request error may quote a URL with a key in it: keep its type only.
-            reason = type(error).__name__ if isinstance(error, requests.RequestException) else error
+            # The text of a request or AWS error may quote a URL or a header with a key in it.
+            hidden = (requests.RequestException, BotoCoreError)
+            reason = type(error).__name__ if isinstance(error, hidden) else error
             lines.append(f"❌ {name} : {reason}")
     for line in lines:
         logger.info(line)

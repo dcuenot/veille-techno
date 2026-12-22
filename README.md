@@ -8,7 +8,7 @@ Briefing matinal audio automatise — collecte de news, editorialisation par IA,
 
 - Home Assistant OS sur Raspberry Pi (ou autre)
 - Alexa Media Player installe via HACS
-- Cles API : Anthropic, AWS (Polly + S3), OpenWeatherMap
+- Un acces Claude (abonnement ou cle API Anthropic), des cles AWS (Polly + S3) et OpenWeatherMap
 
 ### Installation
 
