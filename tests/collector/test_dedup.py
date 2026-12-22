@@ -43,3 +43,13 @@ def test_dedup_keeps_distinct_articles():
 
 def test_dedup_empty_list():
     assert deduplicate([]) == []
+
+
+def test_untitled_posts_are_compared_on_their_summary():
+    posts = [
+        Article(title="", source="bsky", url=f"https://b.example/{i}",
+                published_at=datetime.now(timezone.utc), summary=summary)
+        for i, summary in enumerate(["Sortie de la version 3 du compilateur", "Photos de vacances en Bretagne", ""])
+    ]
+
+    assert len(deduplicate(posts)) == 3

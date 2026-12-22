@@ -54,7 +54,7 @@ sources:
   - name: BBC News
     type: rss
     url: https://feeds.bbci.co.uk/news/technology/rss.xml
-    category: general
+    category: tech
   - name: Hacker News
     type: hackernews
     category: tech
@@ -72,7 +72,7 @@ sources:
   # Papers with Code: feed discontinued
   - name: Anthropic Blog
     type: rss
-    url: https://raw.githubusercontent.com/taobojlen/anthropic-rss-feed/main/anthropic_news_rss.xml
+    url: https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_news.xml
     category: tech
   - name: OpenAI Blog
     type: rss

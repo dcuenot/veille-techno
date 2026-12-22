@@ -78,7 +78,9 @@ class RSSSource(Source):
             raw = entry.get(date_field)
             if raw:
                 try:
-                    return parsedate_to_datetime(raw)
+                    date = parsedate_to_datetime(raw)
+                    # "-0000" gives a date without a zone, which cannot be compared.
+                    return date if date.tzinfo else date.replace(tzinfo=timezone.utc)
                 except (ValueError, TypeError):
                     pass
             parsed_field = entry.get(f"{date_field}_parsed")

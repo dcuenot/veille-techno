@@ -19,9 +19,10 @@ from src.collector.base import Article, Source
 from src.collector.dedup import deduplicate
 from src.collector.github_trending import GitHubTrendingSource
 from src.collector.hackernews import HackerNewsSource
+from src.collector.history import drop_told, remember_told, silent_sources
 from src.collector.rss import RSSSource
 from src.config import Settings, load_config
-from src.editor.briefing import generate_briefing
+from src.editor.briefing import BriefingSegment, generate_briefing
 from src.editor.ssml import build_ssml
 from src.files import write_json_atomic
 from src.publisher.homeassistant import HomeAssistantPublisher
@@ -37,6 +38,8 @@ logger = logging.getLogger("veille_techno")
 MIN_ARTICLES = 5
 PARIS = ZoneInfo("Europe/Paris")
 DEFAULT_BUDGET_MIN = 75
+TOLD_FILE = "told_articles.json"
+SOURCES_FILE = "sources_state.json"
 BRIEFING_MANIFEST = "latest_briefing.json"
 PLAY_DONE_EVENT = "veille_techno_play_done"
 NO_BRIEFING_MESSAGE = "Pas de briefing ce matin."
@@ -92,14 +95,18 @@ def _build_sources(settings: Settings) -> list[Source]:
     return sources
 
 
-def collect_all(sources: list[Source]) -> list[Article]:
+def collect_all(sources: list[Source], counts: dict[str, int] | None = None) -> list[Article]:
     """Fetch from all sources and deduplicate."""
     start = time.monotonic()
     all_articles: list[Article] = []
     for source in sources:
+        if counts is not None:
+            counts[source.name] = 0
         try:
             articles = source.fetch()
             all_articles.extend(articles)
+            if counts is not None:
+                counts[source.name] = len(articles)
             logger.info("  %s: %d articles", source.name, len(articles))
         except Exception:
             logger.warning("  %s: FAILED", source.name, exc_info=True)
@@ -121,6 +128,12 @@ def to_alexa_chunks(audio: Path) -> list[Path]:
     if audio.suffix == ".wav":
         return split_at_pauses(audio, filters=VOXTRAL_LOUDNESS)
     return convert_for_alexa(audio)
+
+
+def _told(articles: list[Article], segments: list[BriefingSegment]) -> list[Article]:
+    """The articles the briefing is about."""
+    numbers = {s.article for s in segments if s.article is not None}
+    return [articles[n - 1] for n in sorted(numbers) if 0 < n <= len(articles)]
 
 
 def synthesize_briefing(settings: Settings, segments: list, ssml: str, name: str, budget_s: float) -> Path:
@@ -153,7 +166,14 @@ def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> N
     try:
         logger.info("Step 1: Collecting articles...")
         sources = _build_sources(settings)
-        articles = collect_all(sources)
+        counts: dict[str, int] = {}
+        articles = collect_all(sources, counts)
+        today_date = datetime.now(PARIS).date()
+        media_dir = Path(settings.publisher.ha_media_dir)
+        for name in silent_sources(counts, media_dir / SOURCES_FILE, today_date):
+            logger.warning("Source %s has given nothing for a week", name)
+            publisher.notify_failure(f"La source {name} ne donne plus rien depuis une semaine")
+        articles = drop_told(articles, media_dir / TOLD_FILE, today_date)
 
         if len(articles) < MIN_ARTICLES:
             msg = f"Not enough articles ({len(articles)}/{MIN_ARTICLES})"
@@ -233,6 +253,10 @@ def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> N
         write_json_atomic(manifest, {"day": today, "duration": int(total_duration), "urls": s3_urls})
         logger.info("Briefing manifest saved to %s (duration: %ds)", manifest, int(total_duration))
 
+        told = _told(articles, segments)
+        if not told:
+            logger.warning("The briefing cites no article: tomorrow may repeat these stories")
+        remember_told(told, media_dir / TOLD_FILE, today_date)
         logger.info("=== Prepare complete ===")
 
     except Exception as e:
