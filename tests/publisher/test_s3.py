@@ -27,3 +27,19 @@ def test_cleanup_lists_the_briefing_prefix_by_default(client):
 
     s3.list_objects_v2.assert_called_once_with(Bucket="b", Prefix=BRIEFING_PREFIX)
     assert [c.kwargs["Key"] for c in s3.delete_object.call_args_list] == ["k7", "k8"]
+
+
+@patch("src.publisher.s3.boto3.client")
+def test_cleanup_keeps_whole_briefings_not_a_number_of_chunks(client):
+    s3 = MagicMock()
+    s3.list_objects_v2.return_value = {"Contents": [
+        {"Key": f"{BRIEFING_PREFIX}2026-12-{day:02}.alexa-{n}.mp3", "LastModified": datetime(2026, 12, day, n)}
+        for day in range(1, 10) for n in range(1, 10)
+    ]}
+    client.return_value = s3
+
+    cleanup_s3("b")
+
+    deleted = {c.kwargs["Key"].split(".")[0][-10:] for c in s3.delete_object.call_args_list}
+    assert deleted == {"2026-12-01", "2026-12-02"}
+    assert s3.delete_object.call_count == 18

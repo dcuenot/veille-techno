@@ -22,15 +22,17 @@ def test_build_ssml_adds_breaks_between_segments():
     assert '<break time="1.2s"/>' in ssml
 
 
-def test_build_ssml_adds_long_break_before_tech():
+def test_the_long_break_comes_just_before_the_first_tech_news():
     segments = [
         BriefingSegment(type="intro", text="Bonjour."),
-        BriefingSegment(type="news", text="L'essentiel."),
-        BriefingSegment(type="news", text="Cote tech."),
-        BriefingSegment(type="outro", text="A demain."),
+        BriefingSegment(type="news", text="Une.", section="general"),
+        BriefingSegment(type="news", text="Deux.", section="general"),
+        BriefingSegment(type="news", text="Trois.", section="tech"),
+        BriefingSegment(type="news", text="Quatre.", section="tech"),
     ]
     ssml = build_ssml(segments)
-    assert '<break time="2s"/>' in ssml
+    assert 'Deux.<break time="2s"/>Trois.' in ssml
+    assert ssml.count('<break time="2s"/>') == 1
 
 
 def test_build_ssml_adds_long_break_before_outro():

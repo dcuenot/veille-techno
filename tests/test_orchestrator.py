@@ -344,3 +344,12 @@ def test_only_the_articles_the_briefing_cites_are_remembered():
                 BriefingSegment("news", "b", article=9), BriefingSegment("news", "c")]
 
     assert _told(["first", "second"], segments) == ["second"]
+
+
+def test_a_second_preparation_is_ignored_while_one_runs(make_settings, tmp_path):
+    with patch("src.orchestrator.load_config", return_value=make_settings()), \
+            patch("src.orchestrator._prepare") as prepare:
+        prepare.side_effect = lambda *_: run_pipeline(tmp_path / "settings.yaml") if prepare.call_count == 1 else None
+        run_pipeline(tmp_path / "settings.yaml")
+
+    prepare.assert_called_once()

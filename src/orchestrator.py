@@ -5,6 +5,7 @@ Usage: python -m src.orchestrator [--config path/to/settings.yaml]
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import logging
 import time
@@ -151,9 +152,22 @@ def synthesize_briefing(settings: Settings, segments: list, ssml: str, name: str
 
 
 def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> None:
-    """Execute the full briefing pipeline."""
+    """Execute the full briefing pipeline, unless a preparation is already running."""
     settings = load_config(config_path)
     _setup_logging(settings)
+    # Two runs would write the same audio files.
+    lock = Path(settings.audio.output_dir) / "prepare.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            logger.warning("A preparation is already running, ignoring this one")
+            return
+        _prepare(settings, budget_min)
+
+
+def _prepare(settings: Settings, budget_min: float) -> None:
     logger.info("=== Veille Techno pipeline started ===")
 
     publisher = HomeAssistantPublisher(

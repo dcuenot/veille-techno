@@ -18,12 +18,13 @@ from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
-from src.editor.briefing import BriefingSegment
+from src.editor.briefing import BriefingSegment, section_pause_after
 
 logger = logging.getLogger(__name__)
 
 SENTENCE_PAUSE_S = 0.4
 SEGMENT_PAUSE_S = 1.2
+SECTION_PAUSE_S = 2.0
 SPOKEN_CHARS_PER_S = 15
 REALTIME_FACTOR = 3.5
 REQUEST_TIMEOUT_S = 300
@@ -129,19 +130,20 @@ def _join_short(sentences: list[str]) -> list[str]:
 def speech_plan(segments: list[BriefingSegment]) -> list[tuple[str, float]]:
     """(sentence, pause after it). Long inputs make the model babble."""
     plan: list[tuple[str, float]] = []
-    for segment in segments:
+    for number, segment in enumerate(segments):
+        closing = SECTION_PAUSE_S if section_pause_after(segments, number) else SEGMENT_PAUSE_S
         sentences = _join_short([s.strip() for s in re.split(r"(?<=[.!?])\s+", segment.text) if s.strip()])
         for index, sentence in enumerate(sentences):
             last = index == len(sentences) - 1
-            plan.append((sentence, SEGMENT_PAUSE_S if last else SENTENCE_PAUSE_S))
+            plan.append((sentence, closing if last else SENTENCE_PAUSE_S))
     return plan
 
 
-def fetch_speech(url: str, voice: str, text: str) -> bytes:
+def fetch_speech(url: str, voice: str, text: str, timeout_s: float = REQUEST_TIMEOUT_S) -> bytes:
     response = requests.post(
         f"{url.rstrip('/')}/v1/audio/speech",
         json={"input": text, "voice": voice, "response_format": "wav"},
-        timeout=(10, REQUEST_TIMEOUT_S),
+        timeout=(min(10, timeout_s), timeout_s),
     )
     response.raise_for_status()
     return response.content
@@ -172,7 +174,7 @@ class VoxtralTTS:
         url: str,
         voice: str,
         output_dir: str | Path,
-        fetch: Callable[[str, str, str], bytes] = fetch_speech,
+        fetch: Callable[[str, str, str, float], bytes] = fetch_speech,
         clock: Callable[[], float] = time.monotonic,
         transcribe: Callable[[bytes], list] | None = None,
     ) -> None:
@@ -182,13 +184,20 @@ class VoxtralTTS:
         self.fetch = fetch
         self.clock = clock
         self.transcribe = transcribe
+        self.misread: list[str] = []
 
-    def _clip(self, text: str):
-        """Best of up to MAX_ATTEMPTS clips: reads as its text, not too long, then shortest."""
+    def _clip(self, text: str, deadline: float):
+        """Best of up to MAX_ATTEMPTS clips: reads as its text, not too long, then shortest.
+
+        Silent clips are never kept, and no request may run past the deadline.
+        """
         limit_s = max_clip_seconds(text)
         best = None
         for attempt in range(MAX_ATTEMPTS):
-            raw = self.fetch(self.url, self.voice, text)
+            remaining = deadline - self.clock()
+            if remaining <= 0:
+                raise VoxtralUnavailable("deadline passed")
+            raw = self.fetch(self.url, self.voice, text, min(remaining, REQUEST_TIMEOUT_S))
             with wave.open(io.BytesIO(raw)) as clip:
                 params = clip.getparams()
                 samples = array.array("h", clip.readframes(clip.getnframes()))
@@ -197,6 +206,9 @@ class VoxtralTTS:
             end = _snap(samples, rate, match.end) if match.end is not None else len(samples)
             start = _snap(samples, rate, match.start) if match.start is not None else 0
             samples = _trim(samples[start:end], rate)
+            if not any(samples):
+                logger.warning("Silent clip, attempt %d: %r", attempt + 1, text)
+                continue
             too_long = len(samples) / rate > limit_s
             rank = (not match.ok, too_long, len(samples))
             if best is None or rank < best[0]:
@@ -205,7 +217,11 @@ class VoxtralTTS:
                 break
             logger.warning("Clip of %.1fs rejected (reads well: %s, too long: %s), attempt %d: %r",
                            len(samples) / rate, match.ok, too_long, attempt + 1, heard)
-        _, params, samples = best
+        if best is None:
+            raise VoxtralUnavailable(f"only silence for {text!r}")
+        rank, params, samples = best
+        if rank[0]:
+            self.misread.append(text)
         return params, samples[: int(limit_s * params.framerate)]
 
     def _check(self, text: str, wav: bytes) -> tuple[Match, str]:
@@ -215,7 +231,8 @@ class VoxtralTTS:
         try:
             tokens = self.transcribe(wav)
             return match_speech(text, tokens), "".join(token for token, _, _ in tokens)
-        except (OSError, ValueError, KeyError, requests.RequestException) as error:
+        except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError,
+                requests.RequestException) as error:
             logger.warning("Clip checker unavailable, going on without it: %s", error)
             self.transcribe = None
             return Match(True), ""
@@ -231,18 +248,19 @@ class VoxtralTTS:
         deadline = self.clock() + budget_s
         frames: list[bytes] = []
         params = None
+        self.misread = []
         for number, (text, pause) in enumerate(plan, start=1):
-            if self.clock() > deadline:
-                raise VoxtralUnavailable(f"deadline passed at sentence {number}/{len(plan)}")
             try:
-                params, samples = self._clip(text)
-            except (OSError, EOFError, wave.Error, requests.RequestException) as error:
+                params, samples = self._clip(text, deadline)
+            except (VoxtralUnavailable, OSError, EOFError, wave.Error, requests.RequestException) as error:
                 raise VoxtralUnavailable(f"sentence {number}/{len(plan)}: {error}") from error
             frames.append(samples.tobytes())
             silence = int(pause * params.framerate) * params.sampwidth * params.nchannels
             frames.append(b"\x00" * silence)
             logger.info("Sentence %d/%d synthesized", number, len(plan))
 
+        if self.misread:
+            logger.warning("%d sentence(s) may be misread: %s", len(self.misread), self.misread)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         path = self.output_dir / f"{filename}.wav"
         with wave.open(str(path), "wb") as out:
