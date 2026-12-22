@@ -127,9 +127,9 @@ HA_TOKEN=...
 timezone: Europe/Paris
 
 weather:
-  city: Fontenay-sous-Bois
+  city: Paris
   lat: 48.8566
-  lon: 2.4739
+  lon: 2.3522
 
 editor:
   model: claude-haiku-4-5-20251001
@@ -144,7 +144,7 @@ audio:
 
 publisher:
   ha_media_dir: /config/www/briefings/
-  media_player_entity: media_player.echo_salon
+  media_player_entity: media_player.echo_1
 
 logging:
   level: INFO
@@ -264,9 +264,9 @@ def test_load_config_returns_settings(tmp_path: Path):
     yaml_content = """
 timezone: Europe/Paris
 weather:
-  city: Fontenay-sous-Bois
+  city: Paris
   lat: 48.8566
-  lon: 2.4739
+  lon: 2.3522
 editor:
   model: claude-haiku-4-5-20251001
   max_general_news: 5
@@ -278,7 +278,7 @@ audio:
   retention_days: 7
 publisher:
   ha_media_dir: /config/www/briefings/
-  media_player_entity: media_player.echo_salon
+  media_player_entity: media_player.echo_1
 logging:
   level: INFO
   log_dir: /tmp/logs/
@@ -295,7 +295,7 @@ sources:
 
     assert isinstance(settings, Settings)
     assert settings.timezone == "Europe/Paris"
-    assert settings.weather.city == "Fontenay-sous-Bois"
+    assert settings.weather.city == "Paris"
     assert settings.editor.model == "claude-haiku-4-5-20251001"
     assert settings.audio.voice == "Lea"
     assert len(settings.sources) == 1
@@ -1270,7 +1270,7 @@ from src.weather.forecast import fetch_weather, WeatherData
 SAMPLE_RESPONSE = {
     "weather": [{"description": "ciel degagé", "id": 800}],
     "main": {"temp": 12.5, "temp_min": 8.0, "temp_max": 16.0},
-    "name": "Fontenay-sous-Bois",
+    "name": "Paris",
 }
 
 
@@ -1282,11 +1282,11 @@ def test_fetch_weather_returns_data(mock_get: MagicMock):
     mock_get.return_value = mock_response
 
     result = fetch_weather(
-        lat=48.8566, lon=2.4739, api_key="test-key"
+        lat=48.8566, lon=2.3522, api_key="test-key"
     )
 
     assert isinstance(result, WeatherData)
-    assert result.city == "Fontenay-sous-Bois"
+    assert result.city == "Paris"
     assert result.temp_current == 12.5
     assert result.temp_min == 8.0
     assert result.temp_max == 16.0
@@ -1435,7 +1435,7 @@ def test_generate_briefing_returns_segments(mock_anthropic_cls: MagicMock):
     mock_client.messages.create.return_value = mock_message
 
     weather = WeatherData(
-        city="Fontenay-sous-Bois",
+        city="Paris",
         description="ciel dégagé",
         temp_current=12.0,
         temp_min=8.0,
@@ -2795,16 +2795,16 @@ automation:
     condition:
       - condition: template
         value_template: >
-          {{ is_state('media_player.echo_salon', 'idle') }}
+          {{ is_state('media_player.echo_1', 'idle') }}
     action:
       - service: media_player.volume_set
         target:
-          entity_id: media_player.echo_salon
+          entity_id: media_player.echo_1
         data:
           volume_level: 0.5
       - service: media_player.play_media
         target:
-          entity_id: media_player.echo_salon
+          entity_id: media_player.echo_1
         data:
           media_content_id: >
             http://<HA_IP>:8123/local/briefings/briefing-{{ now().strftime('%Y-%m-%d') }}.mp3

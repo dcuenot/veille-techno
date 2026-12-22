@@ -73,6 +73,8 @@ def _setup_logging(settings: Settings) -> None:
     if not isinstance(level, int):
         raise ValueError(f"Invalid log level in config: {settings.logging.level!r}")
     root_logger.setLevel(level)
+    # At DEBUG, urllib3 logs whole request URLs, query string included.
+    logging.getLogger("urllib3").setLevel(logging.INFO)
     root_logger.addHandler(file_handler)
     root_logger.addHandler(console_handler)
 

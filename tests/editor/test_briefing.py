@@ -40,7 +40,7 @@ def test_generate_briefing_returns_segments(mock_anthropic_cls: MagicMock):
     mock_client.messages.create.return_value = mock_message
 
     weather = WeatherData(
-        city="Fontenay-sous-Bois",
+        city="Paris",
         description="ciel degage",
         temp_current=12.0,
         temp_min=8.0,

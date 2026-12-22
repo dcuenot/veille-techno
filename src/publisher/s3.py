@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
+import secrets
+from pathlib import Path, PurePosixPath
 
 import boto3
 
@@ -26,9 +27,13 @@ def _get_bucket_region(s3_client: object, bucket: str) -> str:
 
 
 def upload_to_s3(mp3_path: Path, bucket: str, key: str | None = None) -> str:
-    """Upload MP3 to S3 and return the public URL."""
+    """Upload MP3 to S3 and return the public URL.
+
+    A random suffix is added to the key, so that a URL cannot be derived from the date.
+    """
     s3 = boto3.client("s3")
-    s3_key = key or f"{PUBLIC_PREFIX}{mp3_path.name}"
+    base = PurePosixPath(key or f"{PUBLIC_PREFIX}{mp3_path.name}")
+    s3_key = str(base.with_name(f"{base.stem}-{secrets.token_urlsafe(16)}{base.suffix}"))
 
     s3.upload_file(
         str(mp3_path),

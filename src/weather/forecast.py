@@ -29,7 +29,9 @@ def fetch_weather(lat: float, lon: float, api_key: str, timeout: int = 15) -> We
         response.raise_for_status()
         data = response.json()
     except requests.exceptions.RequestException as e:
-        logger.warning("Weather network error: %s", e)
+        # The exception text quotes the request URL: log only what went wrong.
+        status = getattr(e.response, "status_code", None)
+        logger.warning("Weather request failed: %s", f"HTTP {status}" if status else type(e).__name__)
         return None
 
     try:

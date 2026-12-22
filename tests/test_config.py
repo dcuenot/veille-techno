@@ -9,9 +9,9 @@ def test_load_config_returns_settings(tmp_path: Path):
     yaml_content = """
 timezone: Europe/Paris
 weather:
-  city: Fontenay-sous-Bois
+  city: Paris
   lat: 48.8566
-  lon: 2.4739
+  lon: 2.3522
 editor:
   model: claude-haiku-4-5-20251001
   max_general_news: 5
@@ -39,7 +39,7 @@ sources:
 
     assert isinstance(settings, Settings)
     assert settings.timezone == "Europe/Paris"
-    assert settings.weather.city == "Fontenay-sous-Bois"
+    assert settings.weather.city == "Paris"
     assert settings.editor.model == "claude-haiku-4-5-20251001"
     assert settings.audio.voice == "Lea"
     assert len(settings.sources) == 1

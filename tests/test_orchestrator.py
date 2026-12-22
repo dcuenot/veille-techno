@@ -168,7 +168,7 @@ def _play(make_settings, tmp_path, day=None, accepted=True, manifest=None):
             patch("src.orchestrator.time.sleep") as sleep:
         publisher = publisher_cls.return_value
         publisher.play_tts.return_value = accepted
-        play_briefing(config_path=tmp_path / "settings.yaml", entities=("media_player.chambre",))
+        play_briefing(config_path=tmp_path / "settings.yaml", entities=("media_player.echo_1",))
     return publisher, sleep
 
 

@@ -1,4 +1,5 @@
 """What leaves the add-on: calls to Home Assistant, uploads to S3."""
+import re
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -63,6 +64,17 @@ def test_upload_returns_the_regional_url_of_the_uploaded_key(client: MagicMock, 
     url = upload_to_s3(mp3, "bucket")
 
     bucket, key = s3.upload_file.call_args.args[1:3]
-    assert (bucket, key) == ("bucket", "veille-techno/a.mp3")
+    assert bucket == "bucket"
+    assert re.fullmatch(r"veille-techno/a-[\w-]{22}\.mp3", key)
     assert url == f"https://bucket.s3.eu-west-3.amazonaws.com/{key}"
     assert s3.upload_file.call_args.kwargs["ExtraArgs"] == {"ContentType": "audio/mpeg"}
+
+
+@patch("src.publisher.s3.boto3.client")
+def test_the_same_file_never_gets_the_same_url_twice(client: MagicMock, tmp_path):
+    mp3 = tmp_path / "a.mp3"
+    mp3.write_bytes(b"x")
+
+    urls = {upload_to_s3(mp3, "b", key="veille-techno/radio/x.mp3") for _ in range(2)}
+
+    assert len(urls) == 2

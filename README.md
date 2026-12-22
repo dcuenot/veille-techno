@@ -31,7 +31,7 @@ git clone <repo-url> veille_techno
 |-----------|-------------|
 | `anthropic_api_key` | Cle API Anthropic (console.anthropic.com), secours si la CLI echoue |
 | `claude_oauth_token` | Optionnel : token `claude setup-token` ; le briefing passe alors par la souscription Claude (CLI `claude -p`), avec repli sur la cle API |
-| `aws_access_key_id` | AWS IAM avec policy AmazonPollyReadOnlyAccess + S3 |
+| `aws_access_key_id` | Cle d'un utilisateur IAM limite a la policy [ci-dessous](#droits-aws) |
 | `aws_secret_access_key` | Secret AWS |
 | `owm_api_key` | Cle OpenWeatherMap (gratuit) |
 | `weather_city` / `weather_lat` / `weather_lon` | Localisation meteo |
@@ -41,6 +41,34 @@ git clone <repo-url> veille_techno
 | `editor_model` | Modele Claude (defaut: claude-haiku-4-5-20251001) |
 | `fallback_model` | Modele du repli API quand la CLI echoue (defaut: claude-sonnet-5-5) |
 | `max_general_news` / `max_tech_news` | Nombre de news par categorie |
+
+### Droits AWS
+
+Policy IAM minimale (remplacer `MON_BUCKET`) :
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": "polly:SynthesizeSpeech", "Resource": "*" },
+    {
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::MON_BUCKET/veille-techno/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::MON_BUCKET",
+      "Condition": { "StringLike": { "s3:prefix": "veille-techno/*" } }
+    },
+    { "Effect": "Allow", "Action": "s3:GetBucketLocation", "Resource": "arn:aws:s3:::MON_BUCKET" }
+  ]
+}
+```
+
+Alexa telecharge les MP3 sans authentification : la policy du bucket doit autoriser la
+lecture publique de `veille-techno/*`, sans autoriser le listage.
 
 ### Commandes stdin
 
@@ -105,14 +133,14 @@ action:
   - service: media_player.volume_set
     target:
       entity_id:
-        - media_player.chambre
-        - media_player.salle_de_bain
+        - media_player.echo_1
+        - media_player.echo_2
     data:
       volume_level: 0.5
   - service: hassio.addon_stdin
     data:
       addon: local_veille_techno
-      input: "play:media_player.chambre,media_player.salle_de_bain"
+      input: "play:media_player.echo_1,media_player.echo_2"
 ```
 
 #### 3. Spotify apres le briefing
@@ -130,13 +158,13 @@ action:
   - service: media_player.volume_set
     target:
       entity_id:
-        - media_player.chambre
-        - media_player.salle_de_bain
+        - media_player.echo_1
+        - media_player.echo_2
     data:
       volume_level: 0.3
   - service: media_player.play_media
     target:
-      entity_id: media_player.chambre
+      entity_id: media_player.echo_1
     data:
       media_content_id: "Mes favoris sur Spotify"
       media_content_type: custom
