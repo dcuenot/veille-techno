@@ -253,7 +253,10 @@ def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> N
         write_json_atomic(manifest, {"day": today, "duration": int(total_duration), "urls": s3_urls})
         logger.info("Briefing manifest saved to %s (duration: %ds)", manifest, int(total_duration))
 
-        remember_told(_told(articles, segments), media_dir / TOLD_FILE, today_date)
+        told = _told(articles, segments)
+        if not told:
+            logger.warning("The briefing cites no article: tomorrow may repeat these stories")
+        remember_told(told, media_dir / TOLD_FILE, today_date)
         logger.info("=== Prepare complete ===")
 
     except Exception as e:

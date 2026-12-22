@@ -90,3 +90,17 @@ def test_generate_briefing_without_weather(mock_anthropic_cls: MagicMock):
 
     assert len(segments) == 3
     assert all(s.type != "weather" for s in segments)
+
+
+@patch("src.editor.briefing.anthropic.Anthropic")
+def test_the_cited_article_is_read_from_each_segment(mock_anthropic_cls: MagicMock):
+    answer = {"segments": [{"type": "news", "article": 3, "text": "a"}, {"type": "news", "article": "4", "text": "b"}]}
+    mock_anthropic_cls.return_value.messages.create.return_value = MagicMock(
+        content=[MagicMock(type="text", text=json.dumps(answer))]
+    )
+
+    segments = generate_briefing(
+        articles=_make_articles(10), weather=None, api_key="k", model="m", max_general_news=5, max_tech_news=10
+    )
+
+    assert [s.article for s in segments] == [3, None]

@@ -42,3 +42,19 @@ def test_a_source_is_reported_after_a_week_of_silence_then_weekly(tmp_path):
     reports = {n: silent_sources({"dead": 0, "alive": 3}, path, DAY + timedelta(days=n)) for n in range(15)}
 
     assert {n: names for n, names in reports.items() if names} == {7: ["dead"], 14: ["dead"]}
+
+
+def test_the_next_item_of_a_series_is_not_taken_for_the_same_story(tmp_path):
+    path = tmp_path / "told.json"
+    remember_told([article("Trending: microsoft/markitdown", "u1")], path, DAY)
+
+    fresh = [article("Trending: microsoft/markdown", "u2")]
+
+    assert drop_told(fresh, path, DAY + timedelta(days=1)) == fresh
+
+
+def test_entries_of_the_wrong_shape_are_ignored(tmp_path):
+    path = tmp_path / "told.json"
+    path.write_text("[{}, 3]")
+
+    assert len(drop_told([article("x", "u1")], path, DAY)) == 1

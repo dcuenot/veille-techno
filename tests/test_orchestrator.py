@@ -46,7 +46,8 @@ def test_pipeline_runs_end_to_end(
     from src.weather.forecast import WeatherData
 
     mock_load_config.return_value = make_settings()
-    mock_collect.return_value = [
+    mock_collect.side_effect = lambda sources, counts: collect(sources, counts)
+    mock_collect.articles = [
         Article(title=f"Article {i}", source="Test", url=f"https://example.com/{i}",
                 published_at=datetime(2026, 3, 12, tzinfo=timezone.utc), summary="Summary")
         for i in range(10)
@@ -56,8 +57,21 @@ def test_pipeline_runs_end_to_end(
     )
     mock_briefing.return_value = [
         BriefingSegment(type="intro", text="Bonjour."),
+        BriefingSegment(type="news", text="Une nouvelle.", article=2),
         BriefingSegment(type="outro", text="A demain."),
     ]
+    # an earlier day told the first article; one source has been silent for long
+    ha_dir = tmp_path / "ha"
+    ha_dir.mkdir(parents=True)
+    (ha_dir / "told_articles.json").write_text(json.dumps(
+        [{"day": "2000-01-01", "url": "https://example.com/0", "headline": "Article 0"}]
+    ))
+    (ha_dir / "sources_state.json").write_text(json.dumps({"Muette": {"since": "2000-01-01"}}))
+
+    def collect(sources, counts):
+        counts["Muette"] = 0
+        return mock_collect.articles
+
     mock_ssml.return_value = "<speak>Bonjour. A demain.</speak>"
     mock_polly = MagicMock()
     mock_polly_cls.return_value = mock_polly
@@ -83,6 +97,12 @@ def test_pipeline_runs_end_to_end(
     assert manifest["day"] == datetime.now(PARIS).date().isoformat()
     assert manifest["duration"] == 240
     assert [url[-11:] for url in manifest["urls"]] == ["alexa-1.mp3", "alexa-2.mp3"]
+
+    given = mock_briefing.call_args.kwargs["articles"]
+    assert [a.url[-1] for a in given] == [str(i) for i in range(1, 10)]
+    told = json.loads((ha_dir / "told_articles.json").read_text())
+    assert [e["url"] for e in told] == ["https://example.com/2"]
+    assert "Muette" in mock_publisher.notify_failure.call_args.args[0]
 
 
 @patch("src.orchestrator.HomeAssistantPublisher")
