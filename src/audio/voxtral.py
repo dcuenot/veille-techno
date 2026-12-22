@@ -108,6 +108,11 @@ def max_clip_seconds(text: str) -> float:
     return 1.5 + len(text) / SPOKEN_CHARS_PER_S * 1.6
 
 
+def min_clip_seconds(text: str) -> float:
+    """Shortest believable audio for a text; below it the words are not there."""
+    return len(text) / SPOKEN_CHARS_PER_S * 0.3
+
+
 def _join_short(sentences: list[str]) -> list[str]:
     """Join sentences under MIN_SENTENCE_CHARS with their neighbour."""
     joined: list[str] = []
@@ -196,8 +201,15 @@ class VoxtralTTS:
         for attempt in range(MAX_ATTEMPTS):
             remaining = deadline - self.clock()
             if remaining <= 0:
-                raise VoxtralUnavailable("deadline passed")
-            raw = self.fetch(self.url, self.voice, text, min(remaining, REQUEST_TIMEOUT_S))
+                if best is None:
+                    raise VoxtralUnavailable("deadline passed")
+                break  # an imperfect clip beats losing the whole briefing
+            try:
+                raw = self.fetch(self.url, self.voice, text, min(remaining, REQUEST_TIMEOUT_S))
+            except requests.RequestException:
+                if best is None:
+                    raise
+                break
             with wave.open(io.BytesIO(raw)) as clip:
                 params = clip.getparams()
                 samples = array.array("h", clip.readframes(clip.getnframes()))
@@ -210,7 +222,8 @@ class VoxtralTTS:
                 logger.warning("Silent clip, attempt %d: %r", attempt + 1, text)
                 continue
             too_long = len(samples) / rate > limit_s
-            rank = (not match.ok, too_long, len(samples))
+            too_short = len(samples) / rate < min_clip_seconds(text)
+            rank = (too_short, not match.ok, too_long, len(samples))
             if best is None or rank < best[0]:
                 best = (rank, params, samples)
             if match.ok and not too_long:
@@ -220,7 +233,7 @@ class VoxtralTTS:
         if best is None:
             raise VoxtralUnavailable(f"only silence for {text!r}")
         rank, params, samples = best
-        if rank[0]:
+        if rank[0] or rank[1]:
             self.misread.append(text)
         return params, samples[: int(limit_s * params.framerate)]
 

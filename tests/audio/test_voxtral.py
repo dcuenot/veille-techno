@@ -3,8 +3,10 @@ from __future__ import annotations
 import io
 import wave
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
+import requests
 
 from src.audio import voxtral
 from src.editor.briefing import BriefingSegment
@@ -234,7 +236,9 @@ def test_a_silent_clip_is_retried_and_never_kept(tmp_path: Path):
     answers = iter([_wav(2.0, amplitude=0), _wav(2.0)])
     engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=lambda *_: next(answers))
 
-    assert engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600).exists()
+    with wave.open(str(engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600))) as audio:
+        assert any(audio.readframes(audio.getnframes()))
+    assert next(answers, None) is None
 
 
 def test_only_silence_falls_back(tmp_path: Path):
@@ -260,3 +264,40 @@ def test_the_section_pause_precedes_the_tech_news():
     ])
 
     assert [pause for _, pause in plan] == [voxtral.SECTION_PAUSE_S, voxtral.SEGMENT_PAUSE_S]
+
+
+@pytest.mark.parametrize("second", ["deadline", "timeout"])
+def test_an_imperfect_clip_is_kept_when_no_retry_is_possible(tmp_path: Path, second):
+    now = [0.0]
+    calls = []
+
+    def fetch(*_):
+        calls.append(1)
+        if len(calls) > 1:
+            raise requests.ReadTimeout()
+        now[0] = 100.0 if second == "deadline" else 1.0
+        return _wav(30.0)  # far too long for the text
+
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=fetch, clock=lambda: now[0])
+
+    assert engine.synthesize([BriefingSegment("a", TEXT)], "t", 90).exists()
+
+
+def test_a_tiny_clip_never_beats_a_full_one(tmp_path: Path):
+    answers = iter([_wav(3.0), _wav(0.01), _wav(3.0)])
+    engine = voxtral.VoxtralTTS(
+        "http://vps", "fr_female", tmp_path, fetch=lambda *_: next(answers),
+        transcribe=lambda wav: _tokens("rien a voir du tout", step=0.25),
+    )
+
+    with wave.open(str(engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600))) as audio:
+        assert audio.getnframes() / audio.getframerate() > 2
+
+
+def test_the_speech_request_carries_the_timeout(monkeypatch):
+    post = MagicMock()
+    monkeypatch.setattr(voxtral.requests, "post", post)
+
+    voxtral.fetch_speech("http://vps", "v", "t", 7)
+
+    assert post.call_args.kwargs["timeout"] == (7, 7)
