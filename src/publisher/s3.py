@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from pathlib import Path, PurePosixPath
+from typing import Callable
 
 import boto3
 
@@ -48,18 +50,24 @@ def upload_to_s3(mp3_path: Path, bucket: str, key: str | None = None) -> str:
     return url
 
 
-def cleanup_s3(bucket: str, prefix: str = BRIEFING_PREFIX, keep_latest: int = 7) -> None:
-    """Remove old briefings from S3, keeping the latest N."""
+def briefing_of(key: str) -> str:
+    """The briefing an object belongs to: its date, whatever the number of chunks."""
+    match = re.search(r"briefing-(\d{4}-\d{2}-\d{2})", key)
+    return match.group(1) if match else key
+
+
+def cleanup_s3(
+    bucket: str, prefix: str = BRIEFING_PREFIX, keep_latest: int = 7, group: Callable[[str], str] = briefing_of
+) -> None:
+    """Remove old objects from S3, keeping the latest N groups (briefings, or single files)."""
     s3 = boto3.client("s3")
     response = s3.list_objects_v2(Bucket=bucket, Prefix=prefix)
     objects = response.get("Contents", [])
 
-    if len(objects) <= keep_latest:
-        return
+    newest_first = sorted(objects, key=lambda o: o["LastModified"], reverse=True)
+    kept = list(dict.fromkeys(group(o["Key"]) for o in newest_first))[:keep_latest]
 
-    sorted_objects = sorted(objects, key=lambda o: o["LastModified"], reverse=True)
-    to_delete = sorted_objects[keep_latest:]
-
-    for obj in to_delete:
-        s3.delete_object(Bucket=bucket, Key=obj["Key"])
-        logger.info("Deleted old S3 object: %s", obj["Key"])
+    for obj in newest_first:
+        if group(obj["Key"]) not in kept:
+            s3.delete_object(Bucket=bucket, Key=obj["Key"])
+            logger.info("Deleted old S3 object: %s", obj["Key"])

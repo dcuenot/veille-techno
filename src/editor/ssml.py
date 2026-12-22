@@ -4,7 +4,7 @@ import html
 import logging
 import re
 
-from src.editor.briefing import BriefingSegment
+from src.editor.briefing import BriefingSegment, section_pause_after
 
 logger = logging.getLogger(__name__)
 
@@ -31,23 +31,10 @@ def build_ssml(segments: list[BriefingSegment]) -> str:
     """Build SSML from briefing segments with pauses and prosody."""
     parts: list[str] = ['<speak><prosody rate="95%" volume="x-loud">']
 
-    news_count = 0
     for i, segment in enumerate(segments):
         if i > 0:
-            if segment.type == "news" and news_count == 1:
-                # Longer pause before tech section
-                parts.append(BREAK_SECTION)
-            elif segment.type == "outro":
-                parts.append(BREAK_SECTION)
-            else:
-                parts.append(BREAK_BETWEEN)
-
-        escaped_text = _sanitize_for_ssml(segment.text)
-        text_with_breaks = _add_sentence_breaks(escaped_text)
-        parts.append(text_with_breaks)
-
-        if segment.type == "news":
-            news_count += 1
+            parts.append(BREAK_SECTION if section_pause_after(segments, i - 1) else BREAK_BETWEEN)
+        parts.append(_add_sentence_breaks(_sanitize_for_ssml(segment.text)))
 
     parts.append("</prosody></speak>")
     result = "".join(parts)

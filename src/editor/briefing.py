@@ -33,17 +33,17 @@ FORMAT DE SORTIE (JSON strict) :
   "segments": [
     {"type": "intro", "text": "Bonjour, c'est [jour] [date], voici votre briefing du matin."},
     {"type": "weather", "text": "Cote meteo a [ville], [conditions]."},
-    {"type": "news", "article": 4, "text": "Dans l'essentiel aujourd'hui. [transition et resume du 1er sujet actu generale]"},
-    {"type": "news", "article": 9, "text": "[transition et resume du 2e sujet actu generale]"},
-    {"type": "news", "article": 2, "text": "Cote tech maintenant. [transition et resume du 1er sujet tech]"},
-    {"type": "news", "article": 7, "text": "[transition et resume du 2e sujet tech]"},
+    {"type": "news", "article": 4, "section": "general", "text": "Dans l'essentiel aujourd'hui. [transition et resume du 1er sujet actu generale]"},
+    {"type": "news", "article": 9, "section": "general", "text": "[transition et resume du 2e sujet actu generale]"},
+    {"type": "news", "article": 2, "section": "tech", "text": "Cote tech maintenant. [transition et resume du 1er sujet tech]"},
+    {"type": "news", "article": 7, "section": "tech", "text": "[transition et resume du 2e sujet tech]"},
     {"type": "outro", "text": "Bonne journee, et a demain."}
   ]
 }
 
 IMPORTANT : Chaque article doit etre dans son propre segment "news" (un segment = un sujet). Cela permet d'inserer des pauses entre les sujets.
 
-IMPORTANT : Dans chaque segment "news", "article" est le numero, dans la liste recue, de l'article resume.
+IMPORTANT : Dans chaque segment "news", "article" est le numero, dans la liste recue, de l'article resume, et "section" vaut "general" pour l'actualite generale ou "tech".
 
 IMPORTANT : Retourne UNIQUEMENT du JSON valide, sans commentaire ni markdown."""
 
@@ -55,6 +55,17 @@ class BriefingSegment:
     type: str  # "intro", "weather", "news", "outro"
     text: str
     article: int | None = None  # for news: number of the article in the prompt, from 1
+    section: str = ""  # for news: "general" or "tech"
+
+
+def section_pause_after(segments: list[BriefingSegment], index: int) -> bool:
+    """Whether a section ends after segment `index`: before the tech news and before the outro."""
+    if index + 1 >= len(segments):
+        return False
+    after = segments[index + 1]
+    if after.type == "outro":
+        return True
+    return after.section == "tech" and segments[index].section != "tech"
 
 
 def generate_briefing(
@@ -106,7 +117,8 @@ def generate_briefing(
             raw = _extract_json(text)
             data = json.loads(raw)
             return [
-                BriefingSegment(type=s["type"], text=s["text"], article=_article_number(s))
+                BriefingSegment(type=s["type"], text=s["text"], article=_article_number(s),
+                                section=str(s.get("section", "")))
                 for s in data["segments"]
             ]
         except (json.JSONDecodeError, KeyError, IndexError, anthropic.APIError) as e:

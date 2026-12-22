@@ -3,8 +3,10 @@ from __future__ import annotations
 import io
 import wave
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
+import requests
 
 from src.audio import voxtral
 from src.editor.briefing import BriefingSegment
@@ -17,13 +19,13 @@ SEGMENTS = [
 ]
 
 
-def _wav(seconds: float, rate: int = 24000) -> bytes:
+def _wav(seconds: float, rate: int = 24000, amplitude: int = 1) -> bytes:
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as out:
         out.setnchannels(1)
         out.setsampwidth(2)
         out.setframerate(rate)
-        out.writeframes(b"\x01\x00" * int(seconds * rate))
+        out.writeframes(amplitude.to_bytes(2, "little") * int(seconds * rate))
     return buffer.getvalue()
 
 
@@ -40,7 +42,8 @@ def test_segments_are_spoken_sentence_by_sentence_with_pauses():
     plan = voxtral.speech_plan(SEGMENTS)
     assert [text for text, _ in plan] == [
         "Bonjour. Voici le brief.", "Premier sujet.", "Second sujet.", "Bonne journee."]
-    assert all(pause == voxtral.SEGMENT_PAUSE_S for _, pause in plan)
+    short, long = voxtral.SEGMENT_PAUSE_S, voxtral.SECTION_PAUSE_S
+    assert [pause for _, pause in plan] == [short, short, long, short]  # long before the outro
 
 
 def test_long_sentences_stay_separate_with_a_short_pause_between():
@@ -61,7 +64,7 @@ def test_audio_is_assembled_with_the_pauses(tmp_path: Path):
 def test_gives_up_at_once_when_the_budget_cannot_hold_the_briefing(tmp_path: Path):
     calls: list[str] = []
     engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path,
-                                fetch=lambda url, voice, text: calls.append(text))
+                                fetch=lambda url, voice, text, timeout_s: calls.append(text))
     with pytest.raises(voxtral.VoxtralUnavailable):
         engine.synthesize(SEGMENTS, "briefing-test", budget_s=1)
     assert calls == []
@@ -214,3 +217,87 @@ def test_an_unreachable_checker_does_not_stop_the_briefing(tmp_path: Path):
 
 def test_checker_url_follows_the_voice_server_host():
     assert voxtral.check_url("http://100.64.0.1:8808") == "http://100.64.0.1:8809"
+
+
+def test_each_request_is_bounded_by_the_time_left(tmp_path: Path):
+    timeouts = []
+
+    def fetch(url, voice, text, timeout_s):
+        timeouts.append(timeout_s)
+        return _wav(2.0)
+
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=fetch, clock=lambda: 0.0)
+    engine.synthesize([BriefingSegment("a", TEXT)], "t", 120)
+
+    assert timeouts == [120]
+
+
+def test_a_silent_clip_is_retried_and_never_kept(tmp_path: Path):
+    answers = iter([_wav(2.0, amplitude=0), _wav(2.0)])
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=lambda *_: next(answers))
+
+    with wave.open(str(engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600))) as audio:
+        assert any(audio.readframes(audio.getnframes()))
+    assert next(answers, None) is None
+
+
+def test_only_silence_falls_back(tmp_path: Path):
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=lambda *_: _wav(2.0, amplitude=0))
+
+    with pytest.raises(voxtral.VoxtralUnavailable):
+        engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600)
+
+
+def test_an_unexpected_checker_answer_does_not_stop_the_briefing(tmp_path: Path):
+    def broken(wav):
+        raise TypeError("segments is not a list")
+
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=lambda *_: _wav(2.0), transcribe=broken)
+
+    assert engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600).exists()
+
+
+def test_the_section_pause_precedes_the_tech_news():
+    plan = voxtral.speech_plan([
+        BriefingSegment("news", "Une premiere nouvelle generale assez longue.", section="general"),
+        BriefingSegment("news", "Une premiere nouvelle technique assez longue.", section="tech"),
+    ])
+
+    assert [pause for _, pause in plan] == [voxtral.SECTION_PAUSE_S, voxtral.SEGMENT_PAUSE_S]
+
+
+@pytest.mark.parametrize("second", ["deadline", "timeout"])
+def test_an_imperfect_clip_is_kept_when_no_retry_is_possible(tmp_path: Path, second):
+    now = [0.0]
+    calls = []
+
+    def fetch(*_):
+        calls.append(1)
+        if len(calls) > 1:
+            raise requests.ReadTimeout()
+        now[0] = 100.0 if second == "deadline" else 1.0
+        return _wav(30.0)  # far too long for the text
+
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=fetch, clock=lambda: now[0])
+
+    assert engine.synthesize([BriefingSegment("a", TEXT)], "t", 90).exists()
+
+
+def test_a_tiny_clip_never_beats_a_full_one(tmp_path: Path):
+    answers = iter([_wav(3.0), _wav(0.01), _wav(3.0)])
+    engine = voxtral.VoxtralTTS(
+        "http://vps", "fr_female", tmp_path, fetch=lambda *_: next(answers),
+        transcribe=lambda wav: _tokens("rien a voir du tout", step=0.25),
+    )
+
+    with wave.open(str(engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600))) as audio:
+        assert audio.getnframes() / audio.getframerate() > 2
+
+
+def test_the_speech_request_carries_the_timeout(monkeypatch):
+    post = MagicMock()
+    monkeypatch.setattr(voxtral.requests, "post", post)
+
+    voxtral.fetch_speech("http://vps", "v", "t", 7)
+
+    assert post.call_args.kwargs["timeout"] == (7, 7)
