@@ -205,7 +205,7 @@ def test_only_voxtral_audio_has_its_loudness_raised(split):
     split.assert_called_with(Path("b.wav"), filters=VOXTRAL_LOUDNESS)
 
     to_alexa_chunks(Path("b.mp3"))
-    split.assert_called_with(Path("b.mp3"), filters="anull")
+    split.assert_called_with(Path("b.mp3"), filters="anull", fade=False)
 
 
 def test_http_client_logs_never_go_below_error(make_settings, tmp_path, monkeypatch):

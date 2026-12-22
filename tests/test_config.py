@@ -56,3 +56,22 @@ def test_a_missing_file_is_an_error(tmp_path):
 
 def test_the_example_options_match_the_add_on_defaults():
     assert json.loads((ROOT / "config" / "options.example.json").read_text()) == DEFAULTS
+
+
+def test_an_empty_fallback_model_stays_empty(tmp_path):
+    assert load_config(write_options(tmp_path, fallback_model="")).editor.fallback_model == ""
+
+
+def test_secrets_come_from_the_environment(tmp_path, monkeypatch):
+    names = {
+        "anthropic_api_key": "ANTHROPIC_API_KEY", "claude_oauth_token": "CLAUDE_CODE_OAUTH_TOKEN",
+        "aws_access_key_id": "AWS_ACCESS_KEY_ID", "aws_secret_access_key": "AWS_SECRET_ACCESS_KEY",
+        "aws_default_region": "AWS_DEFAULT_REGION", "owm_api_key": "OWM_API_KEY",
+        "ha_url": "HA_URL", "ha_token": "HA_TOKEN",
+    }
+    for field, variable in names.items():
+        monkeypatch.setenv(variable, f"value-of-{field}")
+
+    secrets = load_config(write_options(tmp_path)).secrets
+
+    assert {field: getattr(secrets, field) for field in names} == {f: f"value-of-{f}" for f in names}

@@ -85,6 +85,7 @@ def load_config(options_path: Path) -> Settings:
     APP_DIR holds the audio and the logs, MEDIA_DIR what outlives the container.
     """
     options = json.loads(options_path.read_text(encoding="utf-8"))
+    fallback = options.get("fallback_model")
     load_dotenv()
     app_dir = Path(os.environ.get("APP_DIR", "."))
     sources = yaml.safe_load(SOURCES_FILE.read_text(encoding="utf-8"))["sources"]
@@ -106,7 +107,8 @@ def load_config(options_path: Path) -> Settings:
         ),
         editor=EditorConfig(
             model=options["editor_model"],
-            fallback_model=options.get("fallback_model") or "claude-sonnet-5-5",
+            # empty means "same as the editor model"
+            fallback_model="claude-sonnet-5-5" if fallback is None else fallback,
             max_general_news=int(options["max_general_news"]),
             max_tech_news=int(options["max_tech_news"]),
         ),

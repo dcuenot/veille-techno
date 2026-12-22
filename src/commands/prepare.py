@@ -77,7 +77,9 @@ VOXTRAL_LOUDNESS = "loudnorm=I=-16:TP=-1.5"
 
 def to_alexa_chunks(audio: Path) -> list[Path]:
     """Alexa-sized MP3 chunks, cut at the pauses between sentences."""
-    return split_at_pauses(audio, filters=VOXTRAL_LOUDNESS if audio.suffix == ".wav" else "anull")
+    if audio.suffix == ".wav":
+        return split_at_pauses(audio, filters=VOXTRAL_LOUDNESS)
+    return split_at_pauses(audio, filters="anull", fade=False)  # Polly ends on its last word
 
 
 def _told(articles: list[Article], segments: list[BriefingSegment]) -> list[Article]:

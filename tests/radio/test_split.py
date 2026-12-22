@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from src.radio.split import GAIN_FILTER, plan_cuts, split_at_pauses
+from src.radio.split import GAIN_FILTER, plan_cuts, quiet_runs, split_at_pauses
 
 LOUD, QUIET = 1.0, 0.05
 
@@ -93,3 +93,7 @@ def test_custom_filters_replace_the_default_gain(tmp_path: Path):
         filters="loudnorm=I=-16",
     )
     assert calls[0][calls[0].index("-af") + 1].startswith("loudnorm=I=-16,afade")
+
+
+def test_quiet_runs_are_the_frames_below_the_threshold():
+    assert quiet_runs([5, 1, 1, 5, 1], threshold=2) == [(1, 3), (4, 5)]

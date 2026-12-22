@@ -92,10 +92,11 @@ def split_at_pauses(
     run: Callable = subprocess.run,
     levels_of: Callable[[Path], list[float]] = _levels,
     filters: str = GAIN_FILTER,
+    fade: bool = True,
 ) -> list[Path]:
     """Encode raw into Alexa chunks cut at pauses; return chunk paths in order.
 
-    The last chunk fades out.
+    With `fade`, the last chunk fades out: a recording may stop mid-sentence.
     """
     levels = levels_of(raw)
     end = round(len(levels) * FRAME_S, 3)
@@ -106,7 +107,7 @@ def split_at_pauses(
         chunk = raw.with_name(f"{raw.stem}.alexa-{i + 1}.mp3")
         is_last = i == len(bounds) - 2
         chain = filters
-        if is_last:
+        if is_last and fade:
             chain += f",afade=t=out:st={max(stop - start - FADE_S, 0):.3f}:d={FADE_S}"
         # Input seeking: timestamps restart at 0 for each chunk (the fade
         # offset is relative to the chunk, not to the raw recording).

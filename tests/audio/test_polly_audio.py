@@ -40,3 +40,20 @@ def test_joined_parts_keep_their_length_through_the_alexa_split(tmp_path):
 
     assert decoded_seconds(audio) == pytest.approx(7, abs=0.3)
     assert sum(map(decoded_seconds, chunks)) == pytest.approx(7, abs=0.4)
+
+
+def test_a_long_briefing_is_split_without_loss_or_fade(tmp_path):
+    tone(tmp_path / "long.mp3", 450)
+
+    chunks = split_at_pauses(tmp_path / "long.mp3", filters="anull", fade=False)
+
+    lengths = [decoded_seconds(c) for c in chunks]
+    assert len(chunks) == 2
+    assert all(length <= 230.5 for length in lengths)
+    assert sum(lengths) == pytest.approx(450, abs=0.5)
+    tail = subprocess.run(
+        ["ffmpeg", "-v", "error", "-sseof", "-0.5", "-i", str(chunks[-1]), "-af", "volumedetect", "-f", "null", "-",
+         "-loglevel", "info"],
+        capture_output=True, text=True, check=True,
+    ).stderr
+    assert float(tail.split("max_volume:")[1].split()[0]) > -25  # still at full level
