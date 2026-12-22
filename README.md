@@ -246,7 +246,8 @@ action:
 #### 4. Radio
 
 Le journal de franceinfo s'enregistre au moment ou il commence (60 s de tolerance) ; les
-flashs eco et sport se telechargent une fois publies.
+flashs eco et sport se telechargent une fois publies. La lecture ne doit pas tomber pendant
+le briefing sur la meme enceinte : les deux se chevaucheraient.
 
 ```yaml
 alias: "Veille Techno - Radio, enregistrement"
@@ -259,7 +260,7 @@ trigger:
     seconds: 50
 condition:
   - condition: time
-    after: "05:45:00"
+    after: "05:15:00"
     before: "09:00:00"
 action:
   - service: hassio.addon_stdin
@@ -278,6 +279,11 @@ condition:
   - condition: time
     after: "06:00:00"
     before: "10:00:00"
+  # une seule lecture par jour
+  - condition: template
+    value_template: >
+      {{ this.attributes.last_triggered is none
+         or this.attributes.last_triggered.date() < now().date() }}
 action:
   - service: hassio.addon_stdin
     data:
@@ -321,6 +327,6 @@ python -m src --options config/options.json check
 
 ## Cout estime
 
-Avec Voxtral et l'abonnement Claude, il reste le stockage S3 et les secours, soit moins de
-1 EUR par mois. Sans eux : environ 16 USD par million de caracteres pour Polly (voix
+Avec Voxtral et l'abonnement Claude, il reste, en plus du serveur de voix et de l'abonnement,
+le stockage S3 et les secours, soit moins de 1 EUR par mois. Sans eux : environ 16 USD par million de caracteres pour Polly (voix
 neuronale) et l'API Claude au tarif du modele choisi.

@@ -1,7 +1,7 @@
 # Architecture
 
-Le code : `run.sh` lit les commandes et lance `python -m src <commande>`, avec un module par
-commande dans `src/commands/`. La vue d'ensemble est dans le [README](../README.md#architecture).
+Le code : `run.sh` lit les commandes et lance `python -m src <commande>`, dont le code est dans
+`src/commands/`. La vue d'ensemble est dans le [README](../README.md#architecture).
 
 Ce qui survit aux redemarrages est dans `/media/veille-techno` : le manifeste du briefing du
 jour, ceux de la radio, les articles deja presentes et l'etat des sources.
@@ -65,7 +65,8 @@ flowchart TD
 L'add-on attend deux serveurs HTTP sur la meme machine, joignables depuis le Pi :
 
 - **Synthese (Voxtral)**, a l'adresse `voxtral_url` : `POST /v1/audio/speech` avec
-  `{"input": ..., "voice": ..., "response_format": "wav"}`, qui repond un WAV PCM 16 bits.
+  `{"input": ..., "voice": ..., "response_format": "wav"}`, qui repond un WAV PCM 16 bits
+  mono.
 - **Controle (Whisper)**, port 8809 : `POST /inference` (fichier `file`,
   `response_format=json`), qui repond `segments[].tokens[]` avec `text`, `t0` et `t1` en
   millisecondes.
