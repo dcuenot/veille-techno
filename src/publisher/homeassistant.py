@@ -60,23 +60,33 @@ class HomeAssistantPublisher:
         except Exception:
             logger.error("Failed to fire event %s", event_type, exc_info=True)
 
-    def notify_failure(self, message: str) -> None:
-        """Send a persistent notification via HA API."""
-        url = f"{self.ha_url}/api/services/notify/persistent_notification"
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.ha_token}", "Content-Type": "application/json"}
+
+    def reachable(self) -> None:
+        """Raise unless the Home Assistant API accepts the token."""
+        requests.get(f"{self.ha_url}/api/", headers=self._headers(), timeout=10).raise_for_status()
+
+    def set_state(self, entity_id: str, state: str, attributes: dict) -> None:
+        """Publish a sensor. Home Assistant forgets it when it restarts."""
         try:
-            response = requests.post(
-                url,
-                headers={
-                    "Authorization": f"Bearer {self.ha_token}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "title": "Veille Techno - Erreur",
-                    "message": message,
-                },
-                timeout=10,
-            )
-            response.raise_for_status()
-            logger.info("Failure notification sent to HA")
+            requests.post(
+                f"{self.ha_url}/api/states/{entity_id}", headers=self._headers(),
+                json={"state": state, "attributes": attributes}, timeout=10,
+            ).raise_for_status()
+        except requests.exceptions.RequestException:
+            logger.error("Failed to publish %s", entity_id, exc_info=True)
+
+    def notify(self, title: str, message: str) -> None:
+        """Send a persistent notification via HA API."""
+        try:
+            requests.post(
+                f"{self.ha_url}/api/services/notify/persistent_notification", headers=self._headers(),
+                json={"title": title, "message": message}, timeout=10,
+            ).raise_for_status()
+            logger.info("Notification sent to HA")
         except Exception:
             logger.error("Failed to send notification to HA")
+
+    def notify_failure(self, message: str) -> None:
+        self.notify("Veille Techno - Erreur", message)

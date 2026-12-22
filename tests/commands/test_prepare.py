@@ -97,6 +97,10 @@ def test_pipeline_runs_end_to_end(
     told = json.loads((ha_dir / "told_articles.json").read_text())
     assert [e["url"] for e in told] == ["https://example.com/2"]
     assert "Muette" in mock_publisher.notify_failure.call_args.args[0]
+    entity, _, attributes = mock_publisher.set_state.call_args.args
+    assert entity == "sensor.veille_techno_briefing"
+    assert (attributes["voix"], attributes["duree_secondes"]) == ("Polly", 240)
+    assert attributes["sources_sans_article"] == ["Muette"]
 
 
 @patch("src.commands.prepare.ha_publisher")
@@ -232,3 +236,13 @@ def test_a_second_preparation_is_ignored_while_one_runs(make_settings, tmp_path)
         run_pipeline(tmp_path / "settings.yaml")
 
     prepare.assert_called_once()
+
+
+def test_without_any_claude_access_nothing_is_collected(make_settings, tmp_path):
+    with patch("src.commands.prepare.load_config", return_value=make_settings(secrets=Secrets())), \
+            patch("src.commands.prepare.ha_publisher") as publisher_cls, \
+            patch("src.commands.prepare.collect_all") as collect:
+        run_pipeline(tmp_path / "options.json")
+
+    collect.assert_not_called()
+    publisher_cls.return_value.notify_failure.assert_called_once()
