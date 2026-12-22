@@ -72,7 +72,9 @@ def test_unknown_source_is_rejected(tmp_path: Path):
 def test_play_chains_sources_and_fires_done_once(tmp_path: Path):
     radio = tmp_path / "radio"
     (radio / "podcasts").mkdir(parents=True)
-    chunk = lambda u: [{"url": u, "duration": 1.0}]
+    def chunk(url):
+        return [{"url": url, "duration": 1.0}]
+
     (radio / "2026-12-10_0800.json").write_text(json.dumps({"chunks": chunk("info")}))
     (radio / "podcasts" / "eco.json").write_text(json.dumps({"day": "2026-12-10", "chunks": chunk("eco")}))
     (radio / "podcasts" / "sport.json").write_text(json.dumps({"day": "2026-12-06", "chunks": chunk("old")}))

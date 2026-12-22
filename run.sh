@@ -3,7 +3,10 @@ set -e
 
 echo "=== Veille Techno add-on starting ==="
 
-OPTIONS_FILE="/data/options.json"
+# Overridable so the tests can run this script outside the container.
+OPTIONS_FILE="${OPTIONS_FILE:-/data/options.json}"
+APP_DIR="${APP_DIR:-/app}"
+MEDIA_DIR="${MEDIA_DIR:-/media/veille-techno}"
 
 # Read options via jq
 ANTHROPIC_API_KEY=$(jq -r '.anthropic_api_key' "$OPTIONS_FILE")
@@ -36,9 +39,9 @@ MAX_GENERAL=$(jq -r '.max_general_news' "$OPTIONS_FILE")
 MAX_TECH=$(jq -r '.max_tech_news' "$OPTIONS_FILE")
 LOG_LEVEL=$(jq -r '.log_level' "$OPTIONS_FILE")
 
-mkdir -p /app/config /app/output /app/logs /media/veille-techno
+mkdir -p "${APP_DIR}/config" "${APP_DIR}/output" "${APP_DIR}/logs" "${MEDIA_DIR}"
 
-cat > /app/config/settings.yaml << YAML
+cat > "${APP_DIR}/config/settings.yaml" << YAML
 timezone: "Europe/Paris"
 
 weather:
@@ -57,16 +60,16 @@ audio:
   voice: "${POLLY_VOICE}"
   voxtral_url: "${VOXTRAL_URL}"
   voxtral_voice: "fr_female"
-  output_dir: "/app/output"
+  output_dir: "${APP_DIR}/output"
   retention_days: 7
 
 publisher:
-  ha_media_dir: "/media/veille-techno"
+  ha_media_dir: "${MEDIA_DIR}"
   s3_bucket: "${S3_BUCKET}"
 
 logging:
   level: "${LOG_LEVEL}"
-  log_dir: "/app/logs"
+  log_dir: "${APP_DIR}/logs"
 
 sources:
   - name: "Le Monde"
@@ -166,11 +169,11 @@ while read -r CMD; do
     play:*)
       ENTITIES="${CMD#play:}"
       echo "Received play command for entities: ${ENTITIES}"
-      cd /app && python3 -m src.orchestrator --play --entities "${ENTITIES}" --config config/settings.yaml 2>&1
+      cd "${APP_DIR}" && python3 -m src.orchestrator --play --entities "${ENTITIES}" --config config/settings.yaml 2>&1
       ;;
     play)
       echo "Received play command"
-      cd /app && python3 -m src.orchestrator --play --config config/settings.yaml 2>&1
+      cd "${APP_DIR}" && python3 -m src.orchestrator --play --config config/settings.yaml 2>&1
       ;;
     radio_record|radio_record:*)
       # En arriere-plan : l'enregistrement dure 5 a 12 min et ne doit pas
@@ -179,7 +182,7 @@ while read -r CMD; do
       SOURCES="${CMD#radio_record}"
       SOURCES="${SOURCES#:}"
       echo "Received ${CMD} command"
-      (cd /app && python3 -m src.orchestrator --radio-record --sources "${SOURCES:-franceinfo}" --config config/settings.yaml 2>&1) &
+      (cd "${APP_DIR}" && python3 -m src.orchestrator --radio-record --sources "${SOURCES:-franceinfo}" --config config/settings.yaml 2>&1) &
       ;;
     radio_play:*)
       # radio_play:<enceintes>[:<rubriques>]
@@ -188,7 +191,7 @@ while read -r CMD; do
       SOURCES=franceinfo
       case "$ARGS" in *:*) SOURCES="${ARGS#*:}" ;; esac
       echo "Received radio_play command for entities: ${ENTITIES} (${SOURCES})"
-      (cd /app && python3 -m src.orchestrator --radio-play --entities "${ENTITIES}" --sources "${SOURCES}" --config config/settings.yaml 2>&1) &
+      (cd "${APP_DIR}" && python3 -m src.orchestrator --radio-play --entities "${ENTITIES}" --sources "${SOURCES}" --config config/settings.yaml 2>&1) &
       ;;
     prepare|prepare:*)
       # En arriere-plan : la synthese Voxtral prend 35 a 50 min et ne doit pas
@@ -196,10 +199,13 @@ while read -r CMD; do
       BUDGET="${CMD#prepare}"
       BUDGET="${BUDGET#:}"
       echo "Received prepare command"
-      (cd /app && python3 -m src.orchestrator --prepare --budget-minutes "${BUDGET:-75}" --config config/settings.yaml 2>&1) &
+      (cd "${APP_DIR}" && python3 -m src.orchestrator --prepare --budget-minutes "${BUDGET:-75}" --config config/settings.yaml 2>&1) &
       ;;
     *)
       echo "Unknown command: $CMD (valid: play, prepare, radio_record[:sources], radio_play:<entities>[:sources])"
       ;;
   esac
 done
+
+# Let background commands finish if stdin closes.
+wait

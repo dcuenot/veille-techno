@@ -1,7 +1,5 @@
 import json
-import os
 import stat
-import subprocess
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 

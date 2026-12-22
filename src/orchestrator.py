@@ -8,27 +8,27 @@ import argparse
 import logging
 import time
 from datetime import date, datetime
-from zoneinfo import ZoneInfo
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-from src.config import Settings, load_config
-from src.collector.base import Article, Source
-from src.collector.rss import RSSSource
-from src.collector.hackernews import HackerNewsSource
-from src.collector.github_trending import GitHubTrendingSource
-from src.collector.dedup import deduplicate
-from src.weather.forecast import fetch_weather
-from src.editor.briefing import generate_briefing
-from src.editor.ssml import build_ssml
 from src.audio.polly import PollyTTS, convert_for_alexa
 from src.audio.voxtral import VoxtralTTS, VoxtralUnavailable, check_url, transcriber
+from src.collector.base import Article, Source
+from src.collector.dedup import deduplicate
+from src.collector.github_trending import GitHubTrendingSource
+from src.collector.hackernews import HackerNewsSource
+from src.collector.rss import RSSSource
+from src.config import Settings, load_config
+from src.editor.briefing import generate_briefing
+from src.editor.ssml import build_ssml
 from src.publisher.homeassistant import HomeAssistantPublisher
-from src.publisher.s3 import upload_to_s3, cleanup_s3
+from src.publisher.s3 import cleanup_s3, upload_to_s3
 from src.radio.journal import JOURNAL_SOURCE, play_journal, record_journal
 from src.radio.podcast import record_podcast
 from src.radio.slots import slot_for
 from src.radio.split import split_at_pauses
+from src.weather.forecast import fetch_weather
 
 logger = logging.getLogger("veille_techno")
 
@@ -161,7 +161,10 @@ def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> N
             api_key=settings.secrets.owm_api_key,
         )
         if weather:
-            logger.info("Weather: %s, %.0f°C in %.1fs", weather.description, weather.temp_current, time.monotonic() - start)
+            logger.info(
+                "Weather: %s, %.0f°C in %.1fs",
+                weather.description, weather.temp_current, time.monotonic() - start,
+            )
         else:
             logger.warning("Weather unavailable in %.1fs — will be omitted", time.monotonic() - start)
 
@@ -199,7 +202,10 @@ def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> N
         if mp3_path.suffix == ".wav":
             mp3_path.unlink(missing_ok=True)
         total_duration = sum(_get_mp3_duration(p) for p in alexa_chunks)
-        logger.info("Converted in %.1fs (%d chunk(s), %.0fs total)", time.monotonic() - start, len(alexa_chunks), total_duration)
+        logger.info(
+            "Converted in %.1fs (%d chunk(s), %.0fs total)",
+            time.monotonic() - start, len(alexa_chunks), total_duration,
+        )
 
         logger.info("Step 6: Uploading to S3...")
         start = time.monotonic()

@@ -41,7 +41,7 @@ def test_every_chunk_fits_alexa_limit():
     levels = _levels(700, {170: 0.5, 390: 0.5, 600: 0.5})
     cuts = plan_cuts(levels, frame_s=0.05)
     bounds = [0.0, *cuts, 700.0]
-    assert all(b - a <= 230 for a, b in zip(bounds, bounds[1:]))
+    assert all(b - a <= 230 for a, b in zip(bounds, bounds[1:], strict=False))
 
 
 def test_end_is_the_long_pause_where_the_journal_hands_over():

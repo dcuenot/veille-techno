@@ -37,7 +37,7 @@ class HomeAssistantPublisher:
 
     def publish_and_play(self, mp3_path: Path) -> None:
         """Upload to S3, then trigger playback on Echo via HA."""
-        from src.publisher.s3 import upload_to_s3, cleanup_s3
+        from src.publisher.s3 import cleanup_s3, upload_to_s3
 
         if not self.s3_bucket:
             logger.warning("No S3 bucket configured — skipping upload and playback")

@@ -1,8 +1,8 @@
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 import requests
 
-from src.weather.forecast import fetch_weather, WeatherData
+from src.weather.forecast import WeatherData, fetch_weather
 
 SAMPLE_RESPONSE = {
     "weather": [{"description": "ciel degagé", "id": 800}],

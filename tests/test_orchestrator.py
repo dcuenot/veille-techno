@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
-from src.orchestrator import run_pipeline, run_dry_run, play_briefing, collect_all, _build_sources, synthesize_briefing
 from src.audio.voxtral import VoxtralUnavailable
+from src.config import Secrets, SourceConfig
+from src.orchestrator import _build_sources, collect_all, play_briefing, run_dry_run, run_pipeline, synthesize_briefing
 
 
 @patch("src.orchestrator._get_mp3_duration", return_value=120.0)
@@ -20,32 +21,21 @@ from src.audio.voxtral import VoxtralUnavailable
 def test_pipeline_runs_end_to_end(
     mock_load_config, mock_collect, mock_weather, mock_ssml,
     mock_briefing, mock_publisher_cls, mock_polly_cls,
-    mock_convert, mock_upload, mock_cleanup_s3, mock_duration, tmp_path,
+    mock_convert, mock_upload, mock_cleanup_s3, mock_duration, tmp_path, make_settings,
 ):
     from src.collector.base import Article
     from src.editor.briefing import BriefingSegment
     from src.weather.forecast import WeatherData
-    from src.config import (
-        Settings, WeatherConfig, EditorConfig, AudioConfig,
-        PublisherConfig, LoggingConfig, Secrets,
-    )
 
-    mock_load_config.return_value = Settings(
-        timezone="Europe/Paris",
-        weather=WeatherConfig(city="Test", lat=0.0, lon=0.0),
-        editor=EditorConfig(model="claude-haiku-4-5-20251001", max_general_news=5, max_tech_news=10),
-        audio=AudioConfig(engine="polly", voice="Lea", output_dir=str(tmp_path), retention_days=7),
-        publisher=PublisherConfig(ha_media_dir=str(tmp_path / "ha"), s3_bucket="test-bucket"),
-        logging=LoggingConfig(level="INFO", log_dir=str(tmp_path / "logs")),
-        sources=(),
-        secrets=Secrets(anthropic_api_key="test", owm_api_key="test", ha_url="http://localhost:8123", ha_token="test"),
-    )
+    mock_load_config.return_value = make_settings()
     mock_collect.return_value = [
         Article(title=f"Article {i}", source="Test", url=f"https://example.com/{i}",
                 published_at=datetime(2026, 3, 12, tzinfo=timezone.utc), summary="Summary")
         for i in range(10)
     ]
-    mock_weather.return_value = WeatherData(city="Test", description="clair", temp_current=12.0, temp_min=8.0, temp_max=16.0)
+    mock_weather.return_value = WeatherData(
+        city="Test", description="clair", temp_current=12.0, temp_min=8.0, temp_max=16.0
+    )
     mock_briefing.return_value = [
         BriefingSegment(type="intro", text="Bonjour."),
         BriefingSegment(type="outro", text="A demain."),
@@ -84,22 +74,9 @@ def test_pipeline_runs_end_to_end(
 @patch("src.orchestrator.collect_all")
 @patch("src.orchestrator.load_config")
 def test_pipeline_aborts_when_not_enough_articles(
-    mock_load_config, mock_collect, mock_publisher_cls, tmp_path,
+    mock_load_config, mock_collect, mock_publisher_cls, tmp_path, make_settings,
 ):
-    from src.config import (
-        Settings, WeatherConfig, EditorConfig, AudioConfig,
-        PublisherConfig, LoggingConfig, Secrets,
-    )
-    mock_load_config.return_value = Settings(
-        timezone="Europe/Paris",
-        weather=WeatherConfig(city="Test", lat=0.0, lon=0.0),
-        editor=EditorConfig(model="claude-haiku-4-5-20251001", max_general_news=5, max_tech_news=10),
-        audio=AudioConfig(engine="polly", voice="Lea", output_dir=str(tmp_path), retention_days=7),
-        publisher=PublisherConfig(ha_media_dir=str(tmp_path / "ha")),
-        logging=LoggingConfig(level="INFO", log_dir=str(tmp_path / "logs")),
-        sources=(),
-        secrets=Secrets(anthropic_api_key="test", owm_api_key="test", ha_url="http://localhost:8123", ha_token="test"),
-    )
+    mock_load_config.return_value = make_settings()
     mock_collect.return_value = [MagicMock() for _ in range(3)]
     mock_publisher = MagicMock()
     mock_publisher_cls.return_value = mock_publisher
@@ -116,22 +93,9 @@ def test_pipeline_aborts_when_not_enough_articles(
 @patch("src.orchestrator.load_config")
 def test_pipeline_handles_exception_and_notifies(
     mock_load_config, mock_collect, mock_weather, mock_generate,
-    mock_publisher_cls, tmp_path,
+    mock_publisher_cls, tmp_path, make_settings,
 ):
-    from src.config import (
-        Settings, WeatherConfig, EditorConfig, AudioConfig,
-        PublisherConfig, LoggingConfig, Secrets,
-    )
-    mock_load_config.return_value = Settings(
-        timezone="Europe/Paris",
-        weather=WeatherConfig(city="Test", lat=0.0, lon=0.0),
-        editor=EditorConfig(model="claude-haiku-4-5-20251001", max_general_news=5, max_tech_news=10),
-        audio=AudioConfig(engine="polly", voice="Lea", output_dir=str(tmp_path), retention_days=7),
-        publisher=PublisherConfig(ha_media_dir=str(tmp_path / "ha")),
-        logging=LoggingConfig(level="INFO", log_dir=str(tmp_path / "logs")),
-        sources=(),
-        secrets=Secrets(anthropic_api_key="test", owm_api_key="test", ha_url="http://localhost:8123", ha_token="test"),
-    )
+    mock_load_config.return_value = make_settings()
     mock_collect.return_value = [MagicMock() for _ in range(10)]
     mock_weather.return_value = None  # weather unavailable
     mock_generate.side_effect = RuntimeError("API error")
@@ -147,68 +111,39 @@ def test_pipeline_handles_exception_and_notifies(
 
 @patch("src.orchestrator.fetch_weather")
 @patch("src.orchestrator.load_config")
-def test_dry_run_reports_missing_keys(mock_load_config, mock_weather, tmp_path):
-    from src.config import (
-        Settings, WeatherConfig, EditorConfig, AudioConfig,
-        PublisherConfig, LoggingConfig, Secrets,
-    )
-    mock_load_config.return_value = Settings(
-        timezone="Europe/Paris",
-        weather=WeatherConfig(city="Test", lat=0.0, lon=0.0),
-        editor=EditorConfig(model="claude-haiku-4-5-20251001", max_general_news=5, max_tech_news=10),
-        audio=AudioConfig(engine="polly", voice="Lea", output_dir=str(tmp_path), retention_days=7),
-        publisher=PublisherConfig(ha_media_dir=str(tmp_path / "ha")),
-        logging=LoggingConfig(level="INFO", log_dir=str(tmp_path / "logs")),
-        sources=(),
-        secrets=Secrets(),  # all keys empty
-    )
+def test_dry_run_reports_missing_keys(mock_load_config, mock_weather, tmp_path, make_settings, caplog):
+    caplog.set_level("INFO")
+    mock_load_config.return_value = make_settings(secrets=Secrets())
     mock_weather.return_value = None  # weather fails
 
     run_dry_run(config_path=tmp_path / "settings.yaml")
-    # should log errors but not raise
+
+    for expected in ("ANTHROPIC_API_KEY not set", "OWM_API_KEY not set", "HA_TOKEN not set", "Weather API failed"):
+        assert expected in caplog.text
+    assert "Dry run FAILED" in caplog.text
 
 
 @patch("src.orchestrator.fetch_weather")
 @patch("src.orchestrator.load_config")
-def test_dry_run_all_ok(mock_load_config, mock_weather, tmp_path):
-    from src.config import (
-        Settings, WeatherConfig, EditorConfig, AudioConfig,
-        PublisherConfig, LoggingConfig, Secrets,
-    )
+def test_dry_run_all_ok(mock_load_config, mock_weather, tmp_path, make_settings, caplog):
+    caplog.set_level("INFO")
     from src.weather.forecast import WeatherData
-    mock_load_config.return_value = Settings(
-        timezone="Europe/Paris",
-        weather=WeatherConfig(city="Test", lat=0.0, lon=0.0),
-        editor=EditorConfig(model="claude-haiku-4-5-20251001", max_general_news=5, max_tech_news=10),
-        audio=AudioConfig(engine="polly", voice="Lea", output_dir=str(tmp_path), retention_days=7),
-        publisher=PublisherConfig(ha_media_dir=str(tmp_path / "ha")),
-        logging=LoggingConfig(level="INFO", log_dir=str(tmp_path / "logs")),
-        sources=(),
-        secrets=Secrets(anthropic_api_key="key", owm_api_key="key", ha_token="key"),
+    mock_load_config.return_value = make_settings(
+        secrets=Secrets(anthropic_api_key="key", owm_api_key="key", ha_token="key")
     )
-    mock_weather.return_value = WeatherData(city="Test", description="clair", temp_current=12.0, temp_min=8.0, temp_max=16.0)
+    mock_weather.return_value = WeatherData(
+        city="Test", description="clair", temp_current=12.0, temp_min=8.0, temp_max=16.0
+    )
 
     run_dry_run(config_path=tmp_path / "settings.yaml")
-    # should complete without errors
+
+    assert "Dry run OK" in caplog.text
 
 
 @patch("src.orchestrator.HomeAssistantPublisher")
 @patch("src.orchestrator.load_config")
-def test_play_briefing_sends_tts(mock_load_config, mock_publisher_cls, tmp_path):
-    from src.config import (
-        Settings, WeatherConfig, EditorConfig, AudioConfig,
-        PublisherConfig, LoggingConfig, Secrets,
-    )
-    mock_load_config.return_value = Settings(
-        timezone="Europe/Paris",
-        weather=WeatherConfig(city="Test", lat=0.0, lon=0.0),
-        editor=EditorConfig(model="claude-haiku-4-5-20251001", max_general_news=5, max_tech_news=10),
-        audio=AudioConfig(engine="polly", voice="Lea", output_dir=str(tmp_path), retention_days=7),
-        publisher=PublisherConfig(ha_media_dir=str(tmp_path / "ha")),
-        logging=LoggingConfig(level="INFO", log_dir=str(tmp_path / "logs")),
-        sources=(),
-        secrets=Secrets(anthropic_api_key="test", owm_api_key="test", ha_url="http://localhost:8123", ha_token="test"),
-    )
+def test_play_briefing_sends_tts(mock_load_config, mock_publisher_cls, tmp_path, make_settings):
+    mock_load_config.return_value = make_settings()
     # Create the URL file with 2 chunks
     ha_dir = tmp_path / "ha"
     ha_dir.mkdir(parents=True)
@@ -228,21 +163,8 @@ def test_play_briefing_sends_tts(mock_load_config, mock_publisher_cls, tmp_path)
 
 @patch("src.orchestrator.HomeAssistantPublisher")
 @patch("src.orchestrator.load_config")
-def test_play_briefing_without_entities_aborts(mock_load_config, mock_publisher_cls, tmp_path):
-    from src.config import (
-        Settings, WeatherConfig, EditorConfig, AudioConfig,
-        PublisherConfig, LoggingConfig, Secrets,
-    )
-    mock_load_config.return_value = Settings(
-        timezone="Europe/Paris",
-        weather=WeatherConfig(city="Test", lat=0.0, lon=0.0),
-        editor=EditorConfig(model="claude-haiku-4-5-20251001", max_general_news=5, max_tech_news=10),
-        audio=AudioConfig(engine="polly", voice="Lea", output_dir=str(tmp_path), retention_days=7),
-        publisher=PublisherConfig(ha_media_dir=str(tmp_path / "ha")),
-        logging=LoggingConfig(level="INFO", log_dir=str(tmp_path / "logs")),
-        sources=(),
-        secrets=Secrets(anthropic_api_key="test", owm_api_key="test", ha_url="http://localhost:8123", ha_token="test"),
-    )
+def test_play_briefing_without_entities_aborts(mock_load_config, mock_publisher_cls, tmp_path, make_settings):
+    mock_load_config.return_value = make_settings()
 
     # No entities provided — should abort without creating publisher
     play_briefing(config_path=tmp_path / "settings.yaml")
@@ -252,21 +174,8 @@ def test_play_briefing_without_entities_aborts(mock_load_config, mock_publisher_
 
 @patch("src.orchestrator.HomeAssistantPublisher")
 @patch("src.orchestrator.load_config")
-def test_play_briefing_no_url_file(mock_load_config, mock_publisher_cls, tmp_path):
-    from src.config import (
-        Settings, WeatherConfig, EditorConfig, AudioConfig,
-        PublisherConfig, LoggingConfig, Secrets,
-    )
-    mock_load_config.return_value = Settings(
-        timezone="Europe/Paris",
-        weather=WeatherConfig(city="Test", lat=0.0, lon=0.0),
-        editor=EditorConfig(model="claude-haiku-4-5-20251001", max_general_news=5, max_tech_news=10),
-        audio=AudioConfig(engine="polly", voice="Lea", output_dir=str(tmp_path), retention_days=7),
-        publisher=PublisherConfig(ha_media_dir=str(tmp_path / "ha")),
-        logging=LoggingConfig(level="INFO", log_dir=str(tmp_path / "logs")),
-        sources=(),
-        secrets=Secrets(anthropic_api_key="test", owm_api_key="test", ha_url="http://localhost:8123", ha_token="test"),
-    )
+def test_play_briefing_no_url_file(mock_load_config, mock_publisher_cls, tmp_path, make_settings):
+    mock_load_config.return_value = make_settings()
     mock_publisher = MagicMock()
     mock_publisher_cls.return_value = mock_publisher
 
@@ -282,8 +191,9 @@ def test_collect_all_handles_source_failure():
     bad_source.fetch.side_effect = RuntimeError("network error")
     good_source = MagicMock()
     good_source.name = "good"
-    from src.collector.base import Article
     from datetime import datetime, timezone
+
+    from src.collector.base import Article
     good_source.fetch.return_value = [
         Article(title="Art", source="good", url="https://example.com/1",
                 published_at=datetime(2026, 3, 12, tzinfo=timezone.utc), summary="s"),
@@ -292,26 +202,13 @@ def test_collect_all_handles_source_failure():
     assert len(result) == 1
 
 
-def test_build_sources_all_types(tmp_path):
-    from src.config import (
-        Settings, WeatherConfig, EditorConfig, AudioConfig,
-        PublisherConfig, LoggingConfig, Secrets, SourceConfig,
-    )
-    settings = Settings(
-        timezone="Europe/Paris",
-        weather=WeatherConfig(city="Test", lat=0.0, lon=0.0),
-        editor=EditorConfig(model="claude-haiku-4-5-20251001", max_general_news=5, max_tech_news=10),
-        audio=AudioConfig(engine="polly", voice="Lea", output_dir=str(tmp_path), retention_days=7),
-        publisher=PublisherConfig(ha_media_dir=str(tmp_path / "ha")),
-        logging=LoggingConfig(level="INFO", log_dir=str(tmp_path / "logs")),
-        sources=(
+def test_build_sources_all_types(tmp_path, make_settings):
+    settings = make_settings(secrets=Secrets(), sources=(
             SourceConfig(name="RSS Feed", type="rss", category="general", url="https://example.com/feed"),
             SourceConfig(name="HN", type="hackernews", category="tech", url=""),
             SourceConfig(name="GH", type="github_trending", category="tech", url=""),
             SourceConfig(name="Unknown", type="unknown", category="general", url=""),
-        ),
-        secrets=Secrets(),
-    )
+        ))
     sources = _build_sources(settings)
     # unknown type is skipped, 3 valid sources built
     assert len(sources) == 3
@@ -351,7 +248,7 @@ def test_briefing_uses_polly_without_a_voxtral_server(voxtral_cls, polly_cls, tm
 @patch("src.orchestrator.split_at_pauses", return_value=["chunk"])
 @patch("src.orchestrator.convert_for_alexa", return_value=["polly-chunk"])
 def test_voxtral_audio_is_cut_at_pauses_and_polly_audio_keeps_its_converter(mock_convert, mock_split):
-    from src.orchestrator import to_alexa_chunks, VOXTRAL_LOUDNESS
+    from src.orchestrator import VOXTRAL_LOUDNESS, to_alexa_chunks
 
     assert to_alexa_chunks(Path("b.wav")) == ["chunk"]
     mock_split.assert_called_once_with(Path("b.wav"), filters=VOXTRAL_LOUDNESS)
