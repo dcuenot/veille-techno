@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from src.audio.probe import mp3_duration
 from src.files import write_json_atomic
 from src.publisher.s3 import PUBLIC_PREFIX, cleanup_s3, upload_to_s3
 from src.radio.slots import Slot, pick_latest
@@ -31,15 +32,6 @@ PODCAST_DIR = "podcasts"
 PLAYBACK_MARGIN_S = 2
 
 
-def _duration(path: Path) -> float:
-    probe = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-        capture_output=True, text=True, timeout=30,
-    )
-    return float(probe.stdout.strip())
-
-
 def record_journal(
     slot: Slot,
     day: str,
@@ -51,7 +43,7 @@ def record_journal(
     convert: Callable[[Path], list[Path]] = split_at_pauses,
     upload: Callable = upload_to_s3,
     cleanup: Callable = cleanup_s3,
-    duration_of: Callable[[Path], float] = _duration,
+    duration_of: Callable[[Path], float] = mp3_duration,
 ) -> Path:
     """Record one journal and return the path of its manifest."""
     name = f"{day}_{slot.name}"

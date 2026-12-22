@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import logging
+import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,10 +26,8 @@ class EditorConfig:
 
 @dataclass(frozen=True)
 class AudioConfig:
-    engine: str
     voice: str
     output_dir: str
-    retention_days: int
     voxtral_url: str = ""
     voxtral_voice: str = "fr_female"
 
@@ -68,7 +66,6 @@ class Secrets:
 
 @dataclass(frozen=True)
 class Settings:
-    timezone: str
     weather: WeatherConfig
     editor: EditorConfig
     audio: AudioConfig
@@ -78,25 +75,19 @@ class Settings:
     secrets: Secrets = field(default_factory=Secrets)
 
 
-def load_config(config_path: Path) -> Settings:
-    """Load settings from YAML file and environment variables."""
-    if not config_path.exists():
-        raise FileNotFoundError(f"Config file not found: {config_path}")
+SOURCES_FILE = Path(__file__).resolve().parent.parent / "config" / "sources.yaml"
 
+
+def load_config(options_path: Path) -> Settings:
+    """Settings from the add-on options, the source list and environment variables.
+
+    Secrets come from the environment only (run.sh exports them from the options).
+    APP_DIR holds the audio and the logs, MEDIA_DIR what outlives the container.
+    """
+    options = json.loads(options_path.read_text(encoding="utf-8"))
     load_dotenv()
-
-    with open(config_path) as f:
-        raw = yaml.safe_load(f)
-
-    sources = tuple(
-        SourceConfig(
-            name=s["name"],
-            type=s["type"],
-            category=s["category"],
-            url=s.get("url", ""),
-        )
-        for s in raw.get("sources", [])
-    )
+    app_dir = Path(os.environ.get("APP_DIR", "."))
+    sources = yaml.safe_load(SOURCES_FILE.read_text(encoding="utf-8"))["sources"]
 
     secrets = Secrets(
         anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
@@ -109,20 +100,25 @@ def load_config(config_path: Path) -> Settings:
         ha_token=os.environ.get("HA_TOKEN", ""),
     )
 
-    pub_raw = dict(raw["publisher"])
-    # Warn and remove legacy media_player_entities keys (now passed via CLI --entities)
-    if pub_raw.pop("media_player_entities", None) or pub_raw.pop("media_player_entity", None):
-        logging.getLogger(__name__).warning(
-            "media_player_entities in config is deprecated — use play:entity1,entity2 via stdin instead"
-        )
-
     return Settings(
-        timezone=raw["timezone"],
-        weather=WeatherConfig(**raw["weather"]),
-        editor=EditorConfig(**raw["editor"]),
-        audio=AudioConfig(**raw["audio"]),
-        publisher=PublisherConfig(**pub_raw),
-        logging=LoggingConfig(**raw["logging"]),
-        sources=sources,
+        weather=WeatherConfig(
+            city=options["weather_city"], lat=float(options["weather_lat"]), lon=float(options["weather_lon"])
+        ),
+        editor=EditorConfig(
+            model=options["editor_model"],
+            fallback_model=options.get("fallback_model") or "claude-sonnet-5-5",
+            max_general_news=int(options["max_general_news"]),
+            max_tech_news=int(options["max_tech_news"]),
+        ),
+        audio=AudioConfig(
+            voice=options["polly_voice"],
+            output_dir=str(app_dir / "output"),
+            voxtral_url=options.get("voxtral_url") or "",
+        ),
+        publisher=PublisherConfig(
+            ha_media_dir=os.environ.get("MEDIA_DIR", "media"), s3_bucket=options.get("s3_bucket") or ""
+        ),
+        logging=LoggingConfig(level=options.get("log_level") or "INFO", log_dir=str(app_dir / "logs")),
+        sources=tuple(SourceConfig(**source) for source in sources),
         secrets=secrets,
     )

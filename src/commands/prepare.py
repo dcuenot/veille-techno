@@ -1,0 +1,223 @@
+"""prepare: collect the news, write the briefing, voice it and upload it."""
+from __future__ import annotations
+
+import fcntl
+import logging
+import time
+from datetime import datetime
+from pathlib import Path
+
+from src.audio.polly import PollyTTS
+from src.audio.probe import mp3_duration
+from src.audio.voxtral import VoxtralTTS, VoxtralUnavailable, check_url, transcriber
+from src.collector.base import Article, Source
+from src.collector.dedup import deduplicate
+from src.collector.github_trending import GitHubTrendingSource
+from src.collector.hackernews import HackerNewsSource
+from src.collector.history import drop_told, remember_told, silent_sources
+from src.collector.rss import RSSSource
+from src.commands.common import PARIS, ha_publisher, setup_logging, today
+from src.config import Settings, load_config
+from src.editor.briefing import BriefingSegment, generate_briefing
+from src.editor.ssml import build_ssml
+from src.files import write_json_atomic
+from src.publisher.s3 import cleanup_s3, upload_to_s3
+from src.radio.split import split_at_pauses
+from src.weather.forecast import fetch_weather
+
+logger = logging.getLogger(__name__)
+
+MIN_ARTICLES = 5
+DEFAULT_BUDGET_MIN = 75
+TOLD_FILE = "told_articles.json"
+SOURCES_FILE = "sources_state.json"
+BRIEFING_MANIFEST = "latest_briefing.json"
+
+
+def _build_sources(settings: Settings) -> list[Source]:
+    """Build source instances from config."""
+    sources: list[Source] = []
+    for src_cfg in settings.sources:
+        if src_cfg.type == "rss":
+            sources.append(RSSSource(name=src_cfg.name, category=src_cfg.category, url=src_cfg.url))
+        elif src_cfg.type == "hackernews":
+            sources.append(HackerNewsSource(name=src_cfg.name, category=src_cfg.category))
+        elif src_cfg.type == "github_trending":
+            sources.append(GitHubTrendingSource(name=src_cfg.name, category=src_cfg.category))
+    return sources
+
+
+def collect_all(sources: list[Source], counts: dict[str, int] | None = None) -> list[Article]:
+    """Fetch from all sources and deduplicate."""
+    start = time.monotonic()
+    all_articles: list[Article] = []
+    for source in sources:
+        if counts is not None:
+            counts[source.name] = 0
+        try:
+            articles = source.fetch()
+            all_articles.extend(articles)
+            if counts is not None:
+                counts[source.name] = len(articles)
+            logger.info("  %s: %d articles", source.name, len(articles))
+        except Exception:
+            logger.warning("  %s: FAILED", source.name, exc_info=True)
+    deduped = deduplicate(all_articles)
+    elapsed = time.monotonic() - start
+    logger.info(
+        "Collection complete: %d raw -> %d deduped in %.1fs",
+        len(all_articles), len(deduped), elapsed,
+    )
+    return deduped
+
+
+# Voxtral (WAV) comes out much quieter than Polly.
+VOXTRAL_LOUDNESS = "loudnorm=I=-16:TP=-1.5"
+
+
+def to_alexa_chunks(audio: Path) -> list[Path]:
+    """Alexa-sized MP3 chunks, cut at the pauses between sentences."""
+    return split_at_pauses(audio, filters=VOXTRAL_LOUDNESS if audio.suffix == ".wav" else "anull")
+
+
+def _told(articles: list[Article], segments: list[BriefingSegment]) -> list[Article]:
+    """The articles the briefing is about."""
+    numbers = {s.article for s in segments if s.article is not None}
+    return [articles[n - 1] for n in sorted(numbers) if 0 < n <= len(articles)]
+
+
+def synthesize_briefing(settings: Settings, segments: list, ssml: str, name: str, budget_s: float) -> Path:
+    """Voxtral on the VPS when configured, Polly otherwise or as a fallback."""
+    if settings.audio.voxtral_url:
+        engine = VoxtralTTS(
+            settings.audio.voxtral_url, settings.audio.voxtral_voice, settings.audio.output_dir,
+            transcribe=transcriber(check_url(settings.audio.voxtral_url)),
+        )
+        try:
+            return engine.synthesize(segments, name, budget_s)
+        except VoxtralUnavailable as error:
+            logger.warning("Voxtral unavailable, falling back to Polly: %s", error)
+    return PollyTTS(voice=settings.audio.voice, output_dir=settings.audio.output_dir).synthesize(ssml, name)
+
+
+def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> None:
+    """Execute the full briefing pipeline, unless a preparation is already running."""
+    settings = load_config(config_path)
+    setup_logging(settings)
+    # Two runs would write the same audio files.
+    lock = Path(settings.audio.output_dir) / "prepare.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            logger.warning("A preparation is already running, ignoring this one")
+            return
+        _prepare(settings, budget_min)
+
+
+def _prepare(settings: Settings, budget_min: float) -> None:
+    logger.info("=== Veille Techno pipeline started ===")
+
+    publisher = ha_publisher(settings)
+
+    try:
+        logger.info("Step 1: Collecting articles...")
+        sources = _build_sources(settings)
+        counts: dict[str, int] = {}
+        articles = collect_all(sources, counts)
+        today_date = datetime.now(PARIS).date()
+        media_dir = Path(settings.publisher.ha_media_dir)
+        for name in silent_sources(counts, media_dir / SOURCES_FILE, today_date):
+            logger.warning("Source %s has given nothing for a week", name)
+            publisher.notify_failure(f"La source {name} ne donne plus rien depuis une semaine")
+        articles = drop_told(articles, media_dir / TOLD_FILE, today_date)
+
+        if len(articles) < MIN_ARTICLES:
+            msg = f"Not enough articles ({len(articles)}/{MIN_ARTICLES})"
+            logger.warning(msg)
+            publisher.notify_failure(msg)
+            return
+
+        logger.info("Step 2: Fetching weather...")
+        start = time.monotonic()
+        weather = fetch_weather(
+            lat=settings.weather.lat,
+            lon=settings.weather.lon,
+            api_key=settings.secrets.owm_api_key,
+        )
+        if weather:
+            logger.info(
+                "Weather: %s, %.0f°C in %.1fs",
+                weather.description, weather.temp_current, time.monotonic() - start,
+            )
+        else:
+            logger.warning("Weather unavailable in %.1fs — will be omitted", time.monotonic() - start)
+
+        logger.info("Step 3: Generating briefing...")
+        start = time.monotonic()
+        segments = generate_briefing(
+            articles=articles,
+            weather=weather,
+            api_key=settings.secrets.anthropic_api_key,
+            oauth_token=settings.secrets.claude_oauth_token,
+            model=settings.editor.model,
+            fallback_model=settings.editor.fallback_model,
+            max_general_news=settings.editor.max_general_news,
+            max_tech_news=settings.editor.max_tech_news,
+        )
+        logger.info("Briefing: %d segments in %.1fs", len(segments), time.monotonic() - start)
+
+        logger.info("Step 4: Synthesizing audio...")
+        start = time.monotonic()
+        ssml = build_ssml(segments)
+
+        # Save SSML for debugging
+        ssml_path = Path(settings.publisher.ha_media_dir) / "latest_briefing.ssml"
+        ssml_path.parent.mkdir(parents=True, exist_ok=True)
+        ssml_path.write_text(ssml, encoding="utf-8")
+        logger.info("SSML saved to %s (%d chars)", ssml_path, len(ssml))
+
+        day = today()
+        mp3_path = synthesize_briefing(settings, segments, ssml, f"briefing-{day}", budget_min * 60)
+        logger.info("Audio synthesized in %.1fs", time.monotonic() - start)
+
+        logger.info("Step 5: Converting for Alexa...")
+        start = time.monotonic()
+        alexa_chunks = to_alexa_chunks(mp3_path)
+        mp3_path.unlink(missing_ok=True)
+        total_duration = sum(mp3_duration(p) for p in alexa_chunks)
+        logger.info(
+            "Converted in %.1fs (%d chunk(s), %.0fs total)",
+            time.monotonic() - start, len(alexa_chunks), total_duration,
+        )
+
+        logger.info("Step 6: Uploading to S3...")
+        start = time.monotonic()
+        if not settings.publisher.s3_bucket:
+            logger.error("No S3 bucket configured — cannot upload")
+            publisher.notify_failure("No S3 bucket configured")
+            return
+        s3_urls = []
+        for chunk_path in alexa_chunks:
+            url = upload_to_s3(chunk_path, settings.publisher.s3_bucket)
+            s3_urls.append(url)
+        cleanup_s3(settings.publisher.s3_bucket)
+        for chunk_path in alexa_chunks:
+            chunk_path.unlink(missing_ok=True)
+        logger.info("Uploaded %d chunk(s) in %.1fs", len(s3_urls), time.monotonic() - start)
+
+        # Manifest read by the play command, which only accepts today's briefing
+        manifest = Path(settings.publisher.ha_media_dir) / BRIEFING_MANIFEST
+        write_json_atomic(manifest, {"day": day, "duration": int(total_duration), "urls": s3_urls})
+        logger.info("Briefing manifest saved to %s (duration: %ds)", manifest, int(total_duration))
+
+        told = _told(articles, segments)
+        if not told:
+            logger.warning("The briefing cites no article: tomorrow may repeat these stories")
+        remember_told(told, media_dir / TOLD_FILE, today_date)
+        logger.info("=== Prepare complete ===")
+
+    except Exception as e:
+        logger.error("Pipeline failed: %s", e, exc_info=True)
+        publisher.notify_failure(f"Pipeline failed: {e}")

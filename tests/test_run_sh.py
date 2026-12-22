@@ -1,4 +1,4 @@
-"""Drive run.sh with a fake python3 that records how the orchestrator is called."""
+"""Drive run.sh with a fake python3 that records how the application is called."""
 import json
 import os
 import shutil
@@ -6,9 +6,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
-
-from src.config import load_config
 
 RUN_SH = Path(__file__).resolve().parent.parent / "run.sh"
 
@@ -47,21 +44,20 @@ def calls(tmp_path: Path) -> list[str]:
     path = tmp_path / "calls"
     if not path.exists():
         return []
-    return [line.removeprefix("-m src.orchestrator ").removesuffix(" --config config/settings.yaml")
-            for line in path.read_text().splitlines()]
+    return [line.removeprefix("-m src ") for line in path.read_text().splitlines()]
 
 
 @pytest.mark.parametrize("command, expected", [
-    ("play", "--play"),
-    ('"play:media_player.a,media_player.b"', "--play --entities media_player.a,media_player.b"),
-    ("prepare", "--prepare --budget-minutes 75"),
-    ("prepare:40", "--prepare --budget-minutes 40"),
-    ("radio_record", "--radio-record --sources franceinfo"),
-    ("radio_record:eco,sport", "--radio-record --sources eco,sport"),
-    ("radio_play:media_player.a", "--radio-play --entities media_player.a --sources franceinfo"),
-    ("radio_play:media_player.a:franceinfo,eco", "--radio-play --entities media_player.a --sources franceinfo,eco"),
+    ("play", "play"),
+    ('"play:media_player.a,media_player.b"', "play --entities media_player.a,media_player.b"),
+    ("prepare", "prepare --budget-minutes 75"),
+    ("prepare:40", "prepare --budget-minutes 40"),
+    ("radio_record", "radio-record --sources franceinfo"),
+    ("radio_record:eco,sport", "radio-record --sources eco,sport"),
+    ("radio_play:media_player.a", "radio-play --entities media_player.a --sources franceinfo"),
+    ("radio_play:media_player.a:franceinfo,eco", "radio-play --entities media_player.a --sources franceinfo,eco"),
 ])
-def test_each_stdin_command_calls_the_orchestrator(tmp_path, command, expected):
+def test_each_stdin_command_calls_the_application(tmp_path, command, expected):
     result = run_addon(tmp_path, f"{command}\n")
 
     assert result.returncode == 0, result.stderr
@@ -72,31 +68,29 @@ def test_an_unknown_command_is_reported_and_ignored(tmp_path):
     result = run_addon(tmp_path, "dance\nprepare\n")
 
     assert "Unknown command: dance" in result.stdout
-    assert calls(tmp_path) == ["--prepare --budget-minutes 75"]
+    assert calls(tmp_path) == ["prepare --budget-minutes 75"]
 
 
-def test_the_generated_settings_load(tmp_path):
-    run_addon(tmp_path, "")
+def test_the_application_is_told_where_the_options_are(tmp_path):
+    run_addon(tmp_path, "prepare\n", fake_body='echo "$OPTIONS_FILE $APP_DIR $MEDIA_DIR" > "$LOG.env"')
 
-    path = tmp_path / "app" / "config" / "settings.yaml"
-    settings = load_config(path)
-    assert settings.weather.city == "Testville"
-    assert settings.publisher.ha_media_dir == str(tmp_path / "media")
-    assert len(settings.sources) == len(yaml.safe_load(path.read_text())["sources"]) > 0
+    assert (tmp_path / "calls.env").read_text().split() == [
+        str(tmp_path / "options.json"), str(tmp_path / "app"), str(tmp_path / "media")
+    ]
 
 
 def test_a_command_is_not_held_back_by_a_playing_briefing(tmp_path):
-    fake = 'case "$*" in *--play*) sleep 2; echo "play over" >> "$LOG";; esac'
+    fake = 'case "$*" in *play*) sleep 2; echo "play over" >> "$LOG";; esac'
     run_addon(tmp_path, "play:media_player.a\nradio_record\n", fake_body=fake)
 
     log = (tmp_path / "calls").read_text().splitlines()
     assert log[-1] == "play over"
-    assert any("--radio-record" in line for line in log[:-1])
+    assert any("radio-record" in line for line in log[:-1])
 
 
 def test_a_failed_command_is_logged_and_the_next_one_still_runs(tmp_path):
     result = run_addon(tmp_path, "play\nprepare\n", fake_body="exit 1")
 
     assert result.returncode == 0
-    assert "Command failed: --play" in result.stdout
-    assert sorted(calls(tmp_path)) == ["--play", "--prepare --budget-minutes 75"]
+    assert "Command failed: play" in result.stdout
+    assert sorted(calls(tmp_path)) == ["play", "prepare --budget-minutes 75"]

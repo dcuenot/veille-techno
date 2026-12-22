@@ -4,38 +4,32 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from src.audio.voxtral import VoxtralUnavailable
-from src.config import LoggingConfig, Secrets, SourceConfig
-from src.editor.briefing import BriefingSegment
-from src.orchestrator import (
-    NO_BRIEFING_SPEECH_S,
-    PARIS,
+from src.commands.common import PARIS, setup_logging
+from src.commands.prepare import (
+    VOXTRAL_LOUDNESS,
     _build_sources,
-    _setup_logging,
     _told,
     collect_all,
-    play_briefing,
-    radio_record,
-    run_dry_run,
     run_pipeline,
     synthesize_briefing,
+    to_alexa_chunks,
 )
-from src.radio.slots import Slot
+from src.config import LoggingConfig, Secrets, SourceConfig
+from src.editor.briefing import BriefingSegment
 
 
-@patch("src.orchestrator._get_mp3_duration", return_value=120.0)
-@patch("src.orchestrator.cleanup_s3")
-@patch("src.orchestrator.upload_to_s3")
-@patch("src.orchestrator.convert_for_alexa")
-@patch("src.orchestrator.PollyTTS")
-@patch("src.orchestrator.HomeAssistantPublisher")
-@patch("src.orchestrator.generate_briefing")
-@patch("src.orchestrator.build_ssml")
-@patch("src.orchestrator.fetch_weather")
-@patch("src.orchestrator.collect_all")
-@patch("src.orchestrator.load_config")
+@patch("src.commands.prepare.mp3_duration", return_value=120.0)
+@patch("src.commands.prepare.cleanup_s3")
+@patch("src.commands.prepare.upload_to_s3")
+@patch("src.commands.prepare.split_at_pauses")
+@patch("src.commands.prepare.PollyTTS")
+@patch("src.commands.prepare.ha_publisher")
+@patch("src.commands.prepare.generate_briefing")
+@patch("src.commands.prepare.build_ssml")
+@patch("src.commands.prepare.fetch_weather")
+@patch("src.commands.prepare.collect_all")
+@patch("src.commands.prepare.load_config")
 def test_pipeline_runs_end_to_end(
     mock_load_config, mock_collect, mock_weather, mock_ssml,
     mock_briefing, mock_publisher_cls, mock_polly_cls,
@@ -105,9 +99,9 @@ def test_pipeline_runs_end_to_end(
     assert "Muette" in mock_publisher.notify_failure.call_args.args[0]
 
 
-@patch("src.orchestrator.HomeAssistantPublisher")
-@patch("src.orchestrator.collect_all")
-@patch("src.orchestrator.load_config")
+@patch("src.commands.prepare.ha_publisher")
+@patch("src.commands.prepare.collect_all")
+@patch("src.commands.prepare.load_config")
 def test_pipeline_aborts_when_not_enough_articles(
     mock_load_config, mock_collect, mock_publisher_cls, tmp_path, make_settings,
 ):
@@ -121,11 +115,11 @@ def test_pipeline_aborts_when_not_enough_articles(
     mock_publisher.notify_failure.assert_called_once()
 
 
-@patch("src.orchestrator.HomeAssistantPublisher")
-@patch("src.orchestrator.generate_briefing")
-@patch("src.orchestrator.fetch_weather")
-@patch("src.orchestrator.collect_all")
-@patch("src.orchestrator.load_config")
+@patch("src.commands.prepare.ha_publisher")
+@patch("src.commands.prepare.generate_briefing")
+@patch("src.commands.prepare.fetch_weather")
+@patch("src.commands.prepare.collect_all")
+@patch("src.commands.prepare.load_config")
 def test_pipeline_handles_exception_and_notifies(
     mock_load_config, mock_collect, mock_weather, mock_generate,
     mock_publisher_cls, tmp_path, make_settings,
@@ -142,120 +136,6 @@ def test_pipeline_handles_exception_and_notifies(
     mock_publisher.notify_failure.assert_called_once()
     call_args = mock_publisher.notify_failure.call_args[0][0]
     assert "API error" in call_args
-
-
-@patch("src.orchestrator.fetch_weather")
-@patch("src.orchestrator.load_config")
-def test_dry_run_reports_missing_keys(mock_load_config, mock_weather, tmp_path, make_settings, caplog):
-    caplog.set_level("INFO")
-    mock_load_config.return_value = make_settings(secrets=Secrets())
-    mock_weather.return_value = None  # weather fails
-
-    run_dry_run(config_path=tmp_path / "settings.yaml")
-
-    for expected in ("ANTHROPIC_API_KEY not set", "OWM_API_KEY not set", "HA_TOKEN not set", "Weather API failed"):
-        assert expected in caplog.text
-    assert "Dry run FAILED" in caplog.text
-
-
-@patch("src.orchestrator.fetch_weather")
-@patch("src.orchestrator.load_config")
-def test_dry_run_all_ok(mock_load_config, mock_weather, tmp_path, make_settings, caplog):
-    caplog.set_level("INFO")
-    from src.weather.forecast import WeatherData
-    mock_load_config.return_value = make_settings(
-        secrets=Secrets(anthropic_api_key="key", owm_api_key="key", ha_token="key")
-    )
-    mock_weather.return_value = WeatherData(
-        city="Test", description="clair", temp_current=12.0, temp_min=8.0, temp_max=16.0
-    )
-
-    run_dry_run(config_path=tmp_path / "settings.yaml")
-
-    assert "Dry run OK" in caplog.text
-
-
-URLS = ["https://b.example/briefing-1.mp3", "https://b.example/briefing-2.mp3"]
-
-
-def _play(make_settings, tmp_path, day=None, accepted=True, manifest=None):
-    """Run play_briefing against a manifest; return the publisher mock and the sleeps."""
-    day = day or datetime.now(PARIS).date().isoformat()
-    ha_dir = tmp_path / "ha"
-    ha_dir.mkdir(parents=True)
-    if manifest is None:
-        manifest = json.dumps({"day": day, "duration": 600, "urls": URLS})
-    if manifest:
-        (ha_dir / "latest_briefing.json").write_text(manifest, encoding="utf-8")
-    with patch("src.orchestrator.load_config", return_value=make_settings()), \
-            patch("src.orchestrator.HomeAssistantPublisher") as publisher_cls, \
-            patch("src.orchestrator.time.sleep") as sleep:
-        publisher = publisher_cls.return_value
-        publisher.play_tts.return_value = accepted
-        play_briefing(config_path=tmp_path / "settings.yaml", entities=("media_player.echo_1",))
-    return publisher, sleep
-
-
-def test_play_sends_every_chunk_waits_and_fires_the_event(make_settings, tmp_path):
-    publisher, sleep = _play(make_settings, tmp_path)
-
-    assert [c.args[0] for c in publisher.play_tts.call_args_list] == [f"<audio src='{u}'/>" for u in URLS]
-    sleep.assert_called_once_with(600)
-    publisher.fire_event.assert_called_once_with("veille_techno_play_done", {"chunks": 2, "ok": True})
-    publisher.notify_failure.assert_not_called()
-
-
-@pytest.mark.parametrize("kwargs", [
-    {"day": "2026-01-01"},       # yesterday's briefing is never replayed
-    {"manifest": ""},            # nothing prepared
-    {"manifest": "{broken"},
-])
-def test_play_without_a_briefing_of_the_day_says_so_and_does_not_wait(make_settings, tmp_path, kwargs):
-    publisher, sleep = _play(make_settings, tmp_path, **kwargs)
-
-    publisher.play_tts.assert_called_once_with("Pas de briefing ce matin.")
-    publisher.notify_failure.assert_called_once()
-    sleep.assert_called_once_with(NO_BRIEFING_SPEECH_S)  # the sentence, not a briefing
-    publisher.fire_event.assert_called_once_with("veille_techno_play_done", {"chunks": 0, "ok": False})
-
-
-def test_a_record_command_outside_a_slot_is_notified(make_settings, tmp_path):
-    with patch("src.orchestrator.load_config", return_value=make_settings()), \
-            patch("src.orchestrator.HomeAssistantPublisher") as publisher_cls, \
-            patch("src.orchestrator.slot_for", return_value=None):
-        radio_record(tmp_path / "settings.yaml")
-
-    publisher_cls.return_value.notify_failure.assert_called_once()
-
-
-def test_a_refused_playback_is_notified_and_ends_at_once(make_settings, tmp_path):
-    publisher, sleep = _play(make_settings, tmp_path, accepted=False)
-
-    publisher.play_tts.assert_called_once()
-    publisher.notify_failure.assert_called_once()
-    sleep.assert_not_called()
-    publisher.fire_event.assert_called_once_with("veille_techno_play_done", {"chunks": 0, "ok": False})
-
-
-@patch("src.orchestrator.HomeAssistantPublisher")
-@patch("src.orchestrator.load_config")
-def test_play_briefing_without_entities_aborts(mock_load_config, mock_publisher_cls, tmp_path, make_settings):
-    mock_load_config.return_value = make_settings()
-
-    play_briefing(config_path=tmp_path / "settings.yaml")
-
-    mock_publisher_cls.assert_not_called()
-
-
-@pytest.mark.parametrize("source, recorder", [("franceinfo", "record_journal"), ("eco", "record_podcast")])
-def test_a_failed_recording_is_notified(make_settings, tmp_path, source, recorder):
-    with patch("src.orchestrator.load_config", return_value=make_settings()), \
-            patch("src.orchestrator.HomeAssistantPublisher") as publisher_cls, \
-            patch("src.orchestrator.slot_for", return_value=Slot("0800", 700)), \
-            patch(f"src.orchestrator.{recorder}", side_effect=RuntimeError("boom")):
-        radio_record(tmp_path / "settings.yaml", source)
-
-    publisher_cls.return_value.notify_failure.assert_called_once()
 
 
 def test_collect_all_handles_source_failure():
@@ -293,8 +173,8 @@ def _audio_settings(tmp_path, url):
                                      voxtral_url=url, voxtral_voice="fr_female"))
 
 
-@patch("src.orchestrator.PollyTTS")
-@patch("src.orchestrator.VoxtralTTS")
+@patch("src.commands.prepare.PollyTTS")
+@patch("src.commands.prepare.VoxtralTTS")
 def test_briefing_uses_voxtral_when_configured(voxtral_cls, polly_cls, tmp_path):
     voxtral_cls.return_value.synthesize.return_value = tmp_path / "b.wav"
     path = synthesize_briefing(_audio_settings(tmp_path, "http://vps"), [], "<speak/>", "b", 600)
@@ -302,8 +182,8 @@ def test_briefing_uses_voxtral_when_configured(voxtral_cls, polly_cls, tmp_path)
     polly_cls.assert_not_called()
 
 
-@patch("src.orchestrator.PollyTTS")
-@patch("src.orchestrator.VoxtralTTS")
+@patch("src.commands.prepare.PollyTTS")
+@patch("src.commands.prepare.VoxtralTTS")
 def test_briefing_falls_back_to_polly(voxtral_cls, polly_cls, tmp_path):
     voxtral_cls.return_value.synthesize.side_effect = VoxtralUnavailable("down")
     polly_cls.return_value.synthesize.return_value = tmp_path / "b.mp3"
@@ -311,29 +191,28 @@ def test_briefing_falls_back_to_polly(voxtral_cls, polly_cls, tmp_path):
     assert path == tmp_path / "b.mp3"
 
 
-@patch("src.orchestrator.PollyTTS")
-@patch("src.orchestrator.VoxtralTTS")
+@patch("src.commands.prepare.PollyTTS")
+@patch("src.commands.prepare.VoxtralTTS")
 def test_briefing_uses_polly_without_a_voxtral_server(voxtral_cls, polly_cls, tmp_path):
     synthesize_briefing(_audio_settings(tmp_path, ""), [], "<speak/>", "b", 600)
     voxtral_cls.assert_not_called()
     polly_cls.return_value.synthesize.assert_called_once()
 
 
-@patch("src.orchestrator.split_at_pauses", return_value=["chunk"])
-@patch("src.orchestrator.convert_for_alexa", return_value=["polly-chunk"])
-def test_voxtral_audio_is_cut_at_pauses_and_polly_audio_keeps_its_converter(mock_convert, mock_split):
-    from src.orchestrator import VOXTRAL_LOUDNESS, to_alexa_chunks
+@patch("src.commands.prepare.split_at_pauses", return_value=["chunk"])
+def test_only_voxtral_audio_has_its_loudness_raised(split):
+    to_alexa_chunks(Path("b.wav"))
+    split.assert_called_with(Path("b.wav"), filters=VOXTRAL_LOUDNESS)
 
-    assert to_alexa_chunks(Path("b.wav")) == ["chunk"]
-    mock_split.assert_called_once_with(Path("b.wav"), filters=VOXTRAL_LOUDNESS)
-    assert to_alexa_chunks(Path("b.mp3")) == ["polly-chunk"]
+    to_alexa_chunks(Path("b.mp3"))
+    split.assert_called_with(Path("b.mp3"), filters="anull")
 
 
 def test_http_client_logs_never_go_below_error(make_settings, tmp_path, monkeypatch):
     monkeypatch.setattr(logging.getLogger(), "handlers", [])
     monkeypatch.setattr(logging.getLogger(), "level", logging.WARNING)
 
-    _setup_logging(make_settings(logging=LoggingConfig(level="DEBUG", log_dir=str(tmp_path / "logs"))))
+    setup_logging(make_settings(logging=LoggingConfig(level="DEBUG", log_dir=str(tmp_path / "logs"))))
 
     for name in ("urllib3.connectionpool", "urllib3.connection"):
         assert logging.getLogger(name).getEffectiveLevel() == logging.ERROR
@@ -347,8 +226,8 @@ def test_only_the_articles_the_briefing_cites_are_remembered():
 
 
 def test_a_second_preparation_is_ignored_while_one_runs(make_settings, tmp_path):
-    with patch("src.orchestrator.load_config", return_value=make_settings()), \
-            patch("src.orchestrator._prepare") as prepare:
+    with patch("src.commands.prepare.load_config", return_value=make_settings()), \
+            patch("src.commands.prepare._prepare") as prepare:
         prepare.side_effect = lambda *_: run_pipeline(tmp_path / "settings.yaml") if prepare.call_count == 1 else None
         run_pipeline(tmp_path / "settings.yaml")
 

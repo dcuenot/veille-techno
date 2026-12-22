@@ -2,13 +2,9 @@ from __future__ import annotations
 
 import logging
 import time
-from io import BytesIO
 from pathlib import Path
 
 import boto3
-from pydub import AudioSegment
-
-from src.audio.base import TTSEngine
 
 logger = logging.getLogger(__name__)
 
@@ -94,65 +90,7 @@ def chunk_ssml(ssml: str, max_chars: int = MAX_SSML_CHARS) -> list[str]:
     return chunks
 
 
-ALEXA_MAX_DURATION_S = 230  # Alexa <audio> limit is 240s, keep margin
-ALEXA_ENCODE_ARGS = ["-ac", "2", "-codec:a", "libmp3lame", "-b:a", "48k", "-ar", "16000"]
-
-
-def convert_for_alexa(mp3_path: Path) -> list[Path]:
-    """Convert MP3 to Alexa-compatible chunks (48kbps, 16kHz, stereo, <=230s each)."""
-    import subprocess
-
-    # First convert to Alexa format
-    converted = mp3_path.with_suffix(".alexa.mp3")
-    # Voxtral (WAV) comes out much quieter than Polly.
-    loudness = ["-af", "loudnorm=I=-16:TP=-1.5"] if mp3_path.suffix == ".wav" else []
-    cmd = [
-        "ffmpeg", "-y", "-i", str(mp3_path),
-        *loudness,
-        *ALEXA_ENCODE_ARGS,
-        str(converted),
-    ]
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-    if result.returncode != 0:
-        raise RuntimeError(f"ffmpeg conversion failed: {result.stderr}")
-
-    # Get duration
-    probe = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=noprint_wrappers=1:nokey=1", str(converted)],
-        capture_output=True, text=True, timeout=30,
-    )
-    duration = float(probe.stdout.strip())
-
-    if duration <= ALEXA_MAX_DURATION_S:
-        logger.info("Converted %s for Alexa (%.0fs, 1 chunk)", mp3_path.name, duration)
-        return [converted]
-
-    # Split into chunks
-    num_chunks = int(duration // ALEXA_MAX_DURATION_S) + 1
-    chunks: list[Path] = []
-    stem = mp3_path.stem
-
-    for i in range(num_chunks):
-        start = i * ALEXA_MAX_DURATION_S
-        chunk_path = mp3_path.parent / f"{stem}.alexa-{i + 1}.mp3"
-        split_cmd = [
-            "ffmpeg", "-y", "-i", str(converted),
-            "-ss", str(start), "-t", str(ALEXA_MAX_DURATION_S),
-            "-c", "copy", str(chunk_path),
-        ]
-        res = subprocess.run(split_cmd, capture_output=True, text=True, timeout=60)
-        if res.returncode != 0:
-            raise RuntimeError(f"ffmpeg split failed for chunk {i + 1}: {res.stderr}")
-        chunks.append(chunk_path)
-
-    # Clean up single converted file
-    converted.unlink(missing_ok=True)
-    logger.info("Converted %s for Alexa (%.0fs, %d chunks)", mp3_path.name, duration, len(chunks))
-    return chunks
-
-
-class PollyTTS(TTSEngine):
+class PollyTTS:
     """Amazon Polly Neural TTS implementation."""
 
     def __init__(self, voice: str = "Lea", output_dir: str = "output/") -> None:
@@ -167,22 +105,17 @@ class PollyTTS(TTSEngine):
 
         logger.info("Synthesizing %d SSML chunk(s) with voice %s", len(chunks), self.voice)
 
-        audio_segments: list[AudioSegment] = []
+        parts: list[bytes] = []
 
         for i, chunk in enumerate(chunks):
-            audio_data = self._synthesize_chunk(client, chunk)
-            segment = AudioSegment.from_mp3(BytesIO(audio_data))
-            audio_segments.append(segment)
+            parts.append(self._synthesize_chunk(client, chunk))
             logger.info("Chunk %d/%d synthesized", i + 1, len(chunks))
 
-        if not audio_segments:
-            raise RuntimeError("No audio segments were synthesized — SSML may be empty")
-        combined = audio_segments[0]
-        for segment in audio_segments[1:]:
-            combined = combined + segment
-
+        if not parts:
+            raise RuntimeError("No audio was synthesized — SSML may be empty")
+        # MP3 is a stream of independent frames: the parts can simply be joined.
         output_path = self.output_dir / f"{filename}.mp3"
-        combined.export(str(output_path), format="mp3")
+        output_path.write_bytes(b"".join(parts))
         logger.info("Audio saved to %s", output_path)
         return output_path
 

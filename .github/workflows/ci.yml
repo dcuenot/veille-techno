@@ -28,5 +28,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base:3.21 -t veille-techno .
-      - run: docker run --rm --entrypoint python3 veille-techno -c "import src.orchestrator"
+      - run: docker build -t veille-techno .
+      - run: docker run --rm --entrypoint python3 veille-techno -m src --help

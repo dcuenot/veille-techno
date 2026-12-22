@@ -1,0 +1,19 @@
+{
+  "anthropic_api_key": "",
+  "claude_oauth_token": "",
+  "aws_access_key_id": "",
+  "aws_secret_access_key": "",
+  "aws_default_region": "eu-west-3",
+  "owm_api_key": "",
+  "polly_voice": "Lea",
+  "voxtral_url": "",
+  "weather_city": "Paris",
+  "weather_lat": 48.8566,
+  "weather_lon": 2.3522,
+  "s3_bucket": "",
+  "editor_model": "claude-haiku-4-5-20251001",
+  "fallback_model": "claude-sonnet-5-5",
+  "max_general_news": 5,
+  "max_tech_news": 15,
+  "log_level": "INFO"
+}

@@ -1,6 +1,5 @@
 """What leaves the add-on: calls to Home Assistant, uploads to S3."""
 import re
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import requests
@@ -9,16 +8,16 @@ from src.publisher.homeassistant import HomeAssistantPublisher
 from src.publisher.s3 import upload_to_s3
 
 
-def publisher(tmp_path: Path) -> HomeAssistantPublisher:
+def publisher() -> HomeAssistantPublisher:
     return HomeAssistantPublisher(
-        ha_media_dir=str(tmp_path), ha_url="http://ha/", ha_token="tok",
+        ha_url="http://ha/", ha_token="tok",
         media_player_entities=("media_player.a", "media_player.b"),
     )
 
 
 @patch("src.publisher.homeassistant.requests.post")
-def test_play_tts_targets_every_entity(post: MagicMock, tmp_path):
-    assert publisher(tmp_path).play_tts("<audio src='u'/>") is True
+def test_play_tts_targets_every_entity(post: MagicMock):
+    assert publisher().play_tts("<audio src='u'/>") is True
 
     assert post.call_args.args == ("http://ha/api/services/notify/alexa_media",)
     assert post.call_args.kwargs["headers"]["Authorization"] == "Bearer tok"
@@ -30,25 +29,25 @@ def test_play_tts_targets_every_entity(post: MagicMock, tmp_path):
 
 
 @patch("src.publisher.homeassistant.requests.post")
-def test_play_tts_survives_a_refusal(post: MagicMock, tmp_path, caplog):
+def test_play_tts_survives_a_refusal(post: MagicMock, caplog):
     post.return_value = MagicMock(status_code=500)
     post.return_value.raise_for_status.side_effect = requests.exceptions.HTTPError()
 
-    assert publisher(tmp_path).play_tts("hello") is False
+    assert publisher().play_tts("hello") is False
 
     assert "HTTP 500" in caplog.text
 
 
 @patch("src.publisher.homeassistant.requests.post")
-def test_play_tts_reports_an_unreachable_home_assistant(post: MagicMock, tmp_path):
+def test_play_tts_reports_an_unreachable_home_assistant(post: MagicMock):
     post.side_effect = requests.exceptions.ConnectionError()
 
-    assert publisher(tmp_path).play_tts("hello") is False
+    assert publisher().play_tts("hello") is False
 
 
 @patch("src.publisher.homeassistant.requests.post")
-def test_fire_event_posts_the_payload(post: MagicMock, tmp_path):
-    publisher(tmp_path).fire_event("done", {"chunks": 2})
+def test_fire_event_posts_the_payload(post: MagicMock):
+    publisher().fire_event("done", {"chunks": 2})
 
     assert post.call_args.args == ("http://ha/api/events/done",)
     assert post.call_args.kwargs["json"] == {"chunks": 2}
