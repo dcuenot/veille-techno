@@ -330,3 +330,7 @@ python -m src --options config/options.json check
 Avec Voxtral et l'abonnement Claude, il reste, en plus du serveur de voix et de l'abonnement,
 le stockage S3 et les secours, soit moins de 1 EUR par mois. Sans eux : environ 16 USD par million de caracteres pour Polly (voix
 neuronale) et l'API Claude au tarif du modele choisi.
+
+## Licence
+
+[MIT](LICENSE)
