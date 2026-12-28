@@ -2,8 +2,8 @@
 
 Same approach as baymax's coach-runner: `claude -p` authenticated by
 CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`). The child gets no tool, no session
-on disk, no extended thinking where the model can turn it off, a deadline, and only an
-allow-list of environment variables.
+on disk, a deadline, and only an allow-list of environment variables. MAX_THINKING_TOKENS=0
+turns thinking off on Haiku 4.5; the newer models think adaptively whatever it says.
 The token only works with the `claude` binary, never as an API key.
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ CHILD_ENV = (
 
 DEFAULT_TIMEOUT_S = 300
 
-# Set on every model that takes it, so that a model change never changes it silently.
+# Set on the current model families, whose default effort differs from one to the next.
 EFFORT = "medium"
 EFFORT_MODELS = ("claude-haiku-5", "claude-sonnet-5", "claude-opus-5")
 

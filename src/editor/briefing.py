@@ -106,6 +106,11 @@ def generate_briefing(
             if text is None:
                 client = anthropic.Anthropic(api_key=api_key)
                 message = _create_message(client, api_model, user_content)
+                if message.stop_reason == "refusal":
+                    logger.warning("%s declined the request", api_model)
+                    if fallback_model and api_model != fallback_model:
+                        api_model = fallback_model
+                        message = _create_message(client, api_model, user_content)
                 # A thinking block may come before the text one.
                 text = [b.text for b in message.content if b.type == "text"][0]
             raw = _extract_json(text)

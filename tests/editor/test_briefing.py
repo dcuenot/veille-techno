@@ -132,3 +132,20 @@ def test_api_request_depends_on_the_model(model: str, effort: dict | None, beta:
     params = used.create.call_args.kwargs
     assert params.get("output_config") == effort
     assert params.get("fallbacks") == ("default" if beta else None)
+    assert params.get("betas") == (["server-side-fallback-2026-07-01"] if beta else None)
+
+
+@patch("src.editor.briefing.anthropic.Anthropic")
+def test_a_refused_request_goes_to_the_fallback_model(mock_anthropic_cls: MagicMock):
+    client = mock_anthropic_cls.return_value
+    client.messages.create.return_value = MagicMock(stop_reason="refusal", content=[])
+    answer = json.dumps({"segments": MOCK_RESPONSE_SEGMENTS})
+    client.beta.messages.create.return_value = MagicMock(content=[MagicMock(type="text", text=answer)])
+
+    segments = generate_briefing(
+        articles=_make_articles(3), weather=None, api_key="k", model="claude-haiku-5-5",
+        max_general_news=5, max_tech_news=10, fallback_model="claude-sonnet-5-6",
+    )
+
+    assert len(segments) == len(MOCK_RESPONSE_SEGMENTS)
+    assert client.beta.messages.create.call_args.kwargs["model"] == "claude-sonnet-5-6"
