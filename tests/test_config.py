@@ -46,7 +46,7 @@ def test_the_optional_options_may_be_missing(tmp_path):
     settings = load_config(path)
 
     assert settings.audio.voxtral_url == ""
-    assert settings.editor.fallback_model == "claude-sonnet-5-5"
+    assert settings.editor.fallback_model == "claude-sonnet-5-6"
 
 
 def test_a_missing_file_is_an_error(tmp_path):

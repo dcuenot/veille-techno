@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import anthropic
 
 from src.collector.base import Article
-from src.editor.claude_cli import ClaudeCliError, ask_claude_cli
+from src.editor.claude_cli import EFFORT, ClaudeCliError, ask_claude_cli, supports_effort
 from src.weather.forecast import WeatherData
 
 logger = logging.getLogger(__name__)
@@ -105,13 +105,7 @@ def generate_briefing(
                     api_model = fallback_model or model
             if text is None:
                 client = anthropic.Anthropic(api_key=api_key)
-                message = client.messages.create(
-                    model=api_model,
-                    # Thinking models count their reasoning against this limit.
-                    max_tokens=16000,
-                    system=SYSTEM_PROMPT,
-                    messages=[{"role": "user", "content": user_content}],
-                )
+                message = _create_message(client, api_model, user_content)
                 # A thinking block may come before the text one.
                 text = [b.text for b in message.content if b.type == "text"][0]
             raw = _extract_json(text)
@@ -130,6 +124,24 @@ def generate_briefing(
                 time.sleep(2 ** attempt)
 
     raise RuntimeError("Failed to generate briefing after retries")
+
+
+def _create_message(client: anthropic.Anthropic, model: str, user_content: str):
+    params: dict = {
+        "model": model,
+        # Thinking models count their reasoning against this limit.
+        "max_tokens": 16000,
+        "system": SYSTEM_PROMPT,
+        "messages": [{"role": "user", "content": user_content}],
+    }
+    if supports_effort(model):
+        params["output_config"] = {"effort": EFFORT}
+    if model.startswith("claude-sonnet-5-6"):
+        # A request this model declines is retried server-side on an earlier Sonnet.
+        return client.beta.messages.create(
+            **params, betas=["server-side-fallback-2026-07-01"], fallbacks="default"
+        )
+    return client.messages.create(**params)
 
 
 def _article_number(segment: dict) -> int | None:

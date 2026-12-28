@@ -11,8 +11,8 @@
   "weather_lat": 48.8566,
   "weather_lon": 2.3522,
   "s3_bucket": "",
-  "editor_model": "claude-haiku-4-5-20251001",
-  "fallback_model": "claude-sonnet-5-5",
+  "editor_model": "claude-haiku-5-5",
+  "fallback_model": "claude-sonnet-5-6",
   "max_general_news": 5,
   "max_tech_news": 15,
   "log_level": "INFO"

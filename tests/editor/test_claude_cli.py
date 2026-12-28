@@ -1,5 +1,6 @@
 import json
 import stat
+import subprocess
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
@@ -115,4 +116,19 @@ def test_api_only_keeps_editor_model(api_cls):
 
 def test_editor_config_defaults_fallback_model():
     from src.config import EditorConfig
-    assert EditorConfig("m", 1, 1).fallback_model == "claude-sonnet-5-5"
+    assert EditorConfig("m", 1, 1).fallback_model == "claude-sonnet-5-6"
+
+
+def test_effort_is_set_only_on_models_that_take_it(monkeypatch):
+    commands = []
+
+    def fake_run(cmd, **kwargs):
+        commands.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout='{"result": "ok"}', stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    ask_claude_cli("s", "u", "claude-haiku-4-5-20251001", "token")
+    ask_claude_cli("s", "u", "claude-haiku-5-5", "token")
+
+    assert "--effort" not in commands[0]
+    assert commands[1][commands[1].index("--effort") + 1] == "medium"

@@ -88,8 +88,8 @@ git clone https://github.com/dcuenot/veille-techno veille_techno
 | `s3_bucket` | Bucket S3 pour heberger les MP3 |
 | `polly_voice` | Voix Polly (defaut: Lea), secours si Voxtral ne repond pas |
 | `voxtral_url` | Serveur Voxtral auto-heberge (ex. `http://100.x.y.z:8808`), vide = Polly. Un serveur Whisper (port 8809) relit chaque phrase, voir [les serveurs de voix](docs/architecture.md#serveurs-de-voix) |
-| `editor_model` | Modele Claude (defaut: claude-haiku-4-5-20251001) |
-| `fallback_model` | Modele du repli API quand la CLI echoue (defaut: claude-sonnet-5-5) |
+| `editor_model` | Modele Claude (defaut: claude-haiku-5-5) |
+| `fallback_model` | Modele du repli API quand la CLI echoue (defaut: claude-sonnet-5-6) |
 | `max_general_news` / `max_tech_news` | Nombre de news par categorie |
 
 ### Droits AWS

@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 1.7.0
+
+- Modèles par défaut : `claude-haiku-5-5`, et `claude-sonnet-5-6` en repli, avec un effort « medium ».
+- CLI Claude 2.1.358.
+- Une installation existante garde ses réglages : changer `editor_model` et `fallback_model` à la main.
+
 ## 1.6.0
 
 ### À noter avant la mise à jour

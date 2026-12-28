@@ -2,8 +2,10 @@ import json
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from src.collector.base import Article
-from src.editor.briefing import generate_briefing
+from src.editor.briefing import _create_message, generate_briefing
 from src.weather.forecast import WeatherData
 
 
@@ -52,7 +54,7 @@ def test_generate_briefing_returns_segments(mock_anthropic_cls: MagicMock):
         articles=articles,
         weather=weather,
         api_key="test-key",
-        model="claude-haiku-4-5-20251001",
+        model="claude-haiku-5-5",
         max_general_news=5,
         max_tech_news=10,
     )
@@ -83,7 +85,7 @@ def test_generate_briefing_without_weather(mock_anthropic_cls: MagicMock):
         articles=articles,
         weather=None,
         api_key="test-key",
-        model="claude-haiku-4-5-20251001",
+        model="claude-haiku-5-5",
         max_general_news=5,
         max_tech_news=10,
     )
@@ -108,3 +110,25 @@ def test_the_cited_article_is_read_from_each_segment(mock_anthropic_cls: MagicMo
 
     assert [s.article for s in segments] == [3, None]
     assert [s.section for s in segments] == ["tech", ""]
+
+
+@pytest.mark.parametrize(
+    ("model", "effort", "beta"),
+    [
+        ("claude-haiku-4-5-20251001", None, False),
+        ("claude-haiku-5-5", {"effort": "medium"}, False),
+        ("claude-sonnet-5-6", {"effort": "medium"}, True),
+    ],
+)
+def test_api_request_depends_on_the_model(model: str, effort: dict | None, beta: bool):
+    client = MagicMock()
+
+    _create_message(client, model, "articles")
+
+    used, unused = client.messages, client.beta.messages
+    if beta:
+        used, unused = unused, used
+    unused.create.assert_not_called()
+    params = used.create.call_args.kwargs
+    assert params.get("output_config") == effort
+    assert params.get("fallbacks") == ("default" if beta else None)
