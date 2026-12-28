@@ -21,7 +21,7 @@ class EditorConfig:
     model: str
     max_general_news: int
     max_tech_news: int
-    fallback_model: str = "claude-sonnet-5-5"
+    fallback_model: str = "claude-sonnet-5-6"
 
 
 @dataclass(frozen=True)
@@ -108,7 +108,7 @@ def load_config(options_path: Path) -> Settings:
         editor=EditorConfig(
             model=options["editor_model"],
             # empty means "same as the editor model"
-            fallback_model="claude-sonnet-5-5" if fallback is None else fallback,
+            fallback_model="claude-sonnet-5-6" if fallback is None else fallback,
             max_general_news=int(options["max_general_news"]),
             max_tech_news=int(options["max_tech_news"]),
         ),

@@ -1,5 +1,14 @@
 # Journal des versions
 
+## 1.7.0
+
+- Modèles par défaut : `claude-haiku-5-5`, et `claude-sonnet-5-6` en repli, avec un effort « medium ».
+- CLI Claude 2.1.358.
+- Une installation existante garde ses réglages : changer `editor_model` et `fallback_model` à la main.
+  L'effort « medium » s'applique aussi à un ancien repli `claude-sonnet-5-5`.
+- Les nouveaux modèles réfléchissent avant de répondre : la rédaction peut être plus longue.
+- Si le modèle refuse la demande par l'API, le modèle de repli est essayé.
+
 ## 1.6.0
 
 ### À noter avant la mise à jour

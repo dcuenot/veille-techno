@@ -20,7 +20,7 @@ def make_settings(tmp_path: Path):
     def build(**overrides) -> Settings:
         values = dict(
             weather=WeatherConfig(city="Test", lat=0.0, lon=0.0),
-            editor=EditorConfig(model="claude-haiku-4-5-20251001", max_general_news=5, max_tech_news=10),
+            editor=EditorConfig(model="claude-haiku-5-5", max_general_news=5, max_tech_news=10),
             audio=AudioConfig(voice="Lea", output_dir=str(tmp_path)),
             publisher=PublisherConfig(ha_media_dir=str(tmp_path / "ha"), s3_bucket="test-bucket"),
             logging=LoggingConfig(level="INFO", log_dir=str(tmp_path / "logs")),

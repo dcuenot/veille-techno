@@ -72,3 +72,72 @@ L'add-on attend deux serveurs HTTP sur la meme machine, joignables depuis le Pi 
   millisecondes.
 
 Sans le second, le briefing continue sans controle. Sans le premier, Polly prend le relais.
+
+### Installation
+
+Exemple qui tourne sur un VPS Debian 12 x86_64 (4 vCPU avec AVX2, 8 Go de RAM, sans GPU).
+Les deux serveurs sont le meme programme, [CrispASR](https://github.com/CrispStrobe/CrispASR),
+ici la version [v0.8.57](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.57) deja
+compilee (`crispasr-linux-x86_64.tar.gz`). Compter 2,5 Go de RAM pour la synthese et environ
+3 fois la duree de l'audio pour le produire.
+
+Ces serveurs n'ont aucune authentification : ne les faire ecouter que sur une adresse privee,
+par exemple celle d'un reseau Tailscale partage avec le Pi. Dans la suite, `<ADRESSE_PRIVEE>`
+est cette adresse.
+
+1. Decompresser l'archive dans `~/tts/bin/`, ce qui donne `~/tts/bin/crispasr-linux-x86_64/`.
+2. Telecharger les modeles dans `~/tts/` :
+   - [voxtral-4b-tts-q4_k.gguf](https://huggingface.co/cstr/voxtral-4b-tts-GGUF) (2,4 Go),
+     sous licence CC BY-NC 4.0, donc sans usage commercial ;
+   - [ggml-large-v3-turbo-q5_0.bin](https://huggingface.co/ggerganov/whisper.cpp) (575 Mo).
+
+   Au premier demarrage de la synthese, CrispASR telecharge aussi un petit modele de
+   ponctuation dans `~/.cache/crispasr`.
+3. Creer `~/.config/systemd/user/voxtral-tts.service` :
+
+   ```ini
+   [Unit]
+   Description=Voxtral TTS server
+   StartLimitIntervalSec=0
+
+   [Service]
+   WorkingDirectory=%h/tts
+   Environment=LD_LIBRARY_PATH=%h/tts/bin/crispasr-linux-x86_64
+   ExecStart=%h/tts/bin/crispasr-linux-x86_64/crispasr --server --backend voxtral-tts -m %h/tts/voxtral-4b-tts-q4_k.gguf -t 4 --voice fr_female --speaker-identity synthetic --host <ADRESSE_PRIVEE> --port 8808
+   Restart=always
+   RestartSec=15
+   Nice=10
+   MemoryMax=5G
+
+   [Install]
+   WantedBy=default.target
+   ```
+
+4. Creer `voxtral-asr.service` sur le meme modele, avec `Description=Whisper checker`,
+   `MemoryMax=2500M` et :
+
+   ```ini
+   ExecStart=%h/tts/bin/crispasr-linux-x86_64/crispasr --server --backend whisper -m %h/tts/ggml-large-v3-turbo-q5_0.bin -l fr -t 4 --host <ADRESSE_PRIVEE> --port 8809
+   ```
+
+5. Si l'adresse est celle de Tailscale, elle arrive quelques secondes apres le demarrage de la
+   machine, et le serveur lance trop tot s'arrete sans erreur. L'attendre, dans chacun des deux
+   services, sous `[Service]` :
+
+   ```ini
+   ExecStartPre=/bin/sh -c 'until ip -4 addr show tailscale0 | grep -qwF <ADRESSE_PRIVEE>; do sleep 2; done'
+   TimeoutStartSec=300
+   ```
+
+6. Demarrer les services, et les garder actifs sans session ouverte :
+
+   ```sh
+   sudo loginctl enable-linger "$USER"
+   systemctl --user daemon-reload
+   systemctl --user enable --now voxtral-tts voxtral-asr
+   ```
+
+7. Verifier que `curl http://<ADRESSE_PRIVEE>:8808/health` et le meme appel sur le port 8809
+   repondent `"status":"ok"`, mettre `http://<ADRESSE_PRIVEE>:8808` dans l'option `voxtral_url`,
+   puis envoyer la commande `check` a l'add-on.
+
