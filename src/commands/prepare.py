@@ -196,7 +196,8 @@ def _prepare(settings: Settings, budget_min: float) -> None:
         start = time.monotonic()
         alexa_chunks = to_alexa_chunks(mp3_path)
         mp3_path.unlink(missing_ok=True)
-        total_duration = sum(mp3_duration(p) for p in alexa_chunks)
+        durations = [mp3_duration(p) for p in alexa_chunks]
+        total_duration = sum(durations)
         logger.info(
             "Converted in %.1fs (%d chunk(s), %.0fs total)",
             time.monotonic() - start, len(alexa_chunks), total_duration,
@@ -219,7 +220,9 @@ def _prepare(settings: Settings, budget_min: float) -> None:
 
         # Manifest read by the play command, which only accepts today's briefing
         manifest = Path(settings.publisher.ha_media_dir) / BRIEFING_MANIFEST
-        write_json_atomic(manifest, {"day": day, "duration": int(total_duration), "urls": s3_urls})
+        write_json_atomic(manifest, {
+            "day": day, "duration": int(total_duration), "urls": s3_urls, "durations": durations,
+        })
         logger.info("Briefing manifest saved to %s (duration: %ds)", manifest, int(total_duration))
 
         told = _told(articles, segments)
