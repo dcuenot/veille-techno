@@ -79,3 +79,19 @@ def test_play_briefing_without_entities_aborts(mock_load_config, mock_publisher_
     play_briefing(config_path=tmp_path / "settings.yaml")
 
     mock_publisher_cls.assert_not_called()
+
+
+def test_the_next_part_is_sent_only_after_the_wait_for_the_previous_one(make_settings, tmp_path):
+    manifest = json.dumps({
+        "day": datetime.now(PARIS).date().isoformat(), "duration": 390, "urls": URLS, "durations": [168, 222],
+    })
+    (tmp_path / "ha").mkdir()
+    (tmp_path / "ha" / "latest_briefing.json").write_text(manifest, encoding="utf-8")
+    order: list[str] = []
+    with patch("src.commands.play.load_config", return_value=make_settings()), \
+            patch("src.commands.play.ha_publisher") as publisher_cls, \
+            patch("src.commands.play.time.sleep", side_effect=lambda s: order.append("wait")):
+        publisher_cls.return_value.play_tts.side_effect = lambda _: order.append("send") or True
+        play_briefing(config_path=tmp_path / "settings.yaml", entities=("media_player.echo_1",))
+
+    assert order == ["send", "wait", "send", "wait"]
