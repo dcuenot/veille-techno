@@ -196,6 +196,16 @@ def test_the_babble_is_cut_off_the_clip_without_asking_again(tmp_path: Path):
     assert _seconds(path) == pytest.approx(3.0 - 0.75 + voxtral.SEGMENT_PAUSE_S, abs=0.35)
 
 
+def test_sound_after_the_last_word_heard_is_cut_off(tmp_path: Path):
+    words = _tokens(TEXT, step=0.25)
+    engine = voxtral.VoxtralTTS(
+        "http://vps", "fr_female", tmp_path, fetch=lambda *_: _wav(words[-1][2] + 4.0),
+        transcribe=lambda wav: words,
+    )
+    path = engine.synthesize([BriefingSegment("a", TEXT)], "t", 3600)
+    assert _seconds(path) == pytest.approx(words[-1][2] + voxtral.SEGMENT_PAUSE_S, abs=0.65)
+
+
 def test_the_clip_that_reads_as_its_text_wins(tmp_path: Path):
     heard = iter([_tokens("tout autre chose ici"), _tokens(TEXT)])
     clips = iter([_wav(2.0), _wav(2.5)])

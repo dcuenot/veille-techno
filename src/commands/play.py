@@ -15,20 +15,25 @@ logger = logging.getLogger(__name__)
 PLAY_DONE_EVENT = "veille_techno_play_done"
 NO_BRIEFING_MESSAGE = "Pas de briefing ce matin."
 NO_BRIEFING_SPEECH_S = 5  # let the sentence end before the music starts
+PART_GAP_S = 3  # Alexa takes a moment to start: the next part must not cut the end of this one
 
 
-def _read_briefing(manifest: Path, day: str) -> tuple[list[str], int] | None:
-    """URLs and duration of the briefing prepared on `day`, or None."""
+def _read_briefing(manifest: Path, day: str) -> list[tuple[str, float]] | None:
+    """(URL, seconds) of each part of the briefing prepared on `day`, or None."""
     try:
         data = json.loads(manifest.read_text(encoding="utf-8"))
         if data["day"] != day:
             logger.error("The last briefing is from %s, not %s", data["day"], day)
             return None
-        urls, duration = [str(u) for u in data["urls"]], int(data["duration"])
+        urls = [str(u) for u in data["urls"]]
+        durations = [float(d) for d in data.get("durations", [])]
+        if len(durations) != len(urls):
+            # A manifest from before the parts had their own length: send them together.
+            durations = [0.0] * (len(urls) - 1) + [float(data["duration"])]
     except (OSError, ValueError, KeyError, TypeError) as error:
         logger.error("No usable briefing at %s: %s", manifest, error)
         return None
-    return (urls, duration) if urls else None
+    return list(zip(urls, durations, strict=True)) or None
 
 
 def play_briefing(config_path: Path, entities: tuple[str, ...] = ()) -> None:
@@ -53,15 +58,15 @@ def play_briefing(config_path: Path, entities: tuple[str, ...] = ()) -> None:
             if publisher.play_tts(NO_BRIEFING_MESSAGE):
                 time.sleep(NO_BRIEFING_SPEECH_S)
             return
-        urls, duration = briefing
-        for url in urls:
+        # One part at a time: sent all at once, the speaker drops the later ones.
+        for url, seconds in briefing:
             if not publisher.play_tts(f"<audio src='{url}'/>"):
                 publisher.notify_failure("La lecture du briefing a échoué")
                 return
             played += 1
-            logger.info("Chunk %d/%d triggered", played, len(urls))
-        logger.info("Waiting %ds for playback to finish...", duration)
-        time.sleep(duration)
+            logger.info("Chunk %d/%d triggered", played, len(briefing))
+            if seconds:
+                time.sleep(seconds + PART_GAP_S)
         ok = True
     finally:
         publisher.fire_event(PLAY_DONE_EVENT, {"chunks": played, "ok": ok})

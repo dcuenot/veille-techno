@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from src.commands.common import PARIS
-from src.commands.play import NO_BRIEFING_SPEECH_S, play_briefing
+from src.commands.play import NO_BRIEFING_SPEECH_S, PART_GAP_S, play_briefing
 
 URLS = ["https://b.example/briefing-1.mp3", "https://b.example/briefing-2.mp3"]
 
@@ -32,9 +32,20 @@ def test_play_sends_every_chunk_waits_and_fires_the_event(make_settings, tmp_pat
     publisher, sleep = _play(make_settings, tmp_path)
 
     assert [c.args[0] for c in publisher.play_tts.call_args_list] == [f"<audio src='{u}'/>" for u in URLS]
-    sleep.assert_called_once_with(600)
+    sleep.assert_called_once_with(600 + PART_GAP_S)
     publisher.fire_event.assert_called_once_with("veille_techno_play_done", {"chunks": 2, "ok": True})
     publisher.notify_failure.assert_not_called()
+
+
+def test_each_part_is_sent_once_the_previous_one_is_over(make_settings, tmp_path):
+    manifest = json.dumps({
+        "day": datetime.now(PARIS).date().isoformat(), "duration": 390, "urls": URLS, "durations": [168, 222],
+    })
+
+    publisher, sleep = _play(make_settings, tmp_path, manifest=manifest)
+
+    assert publisher.play_tts.call_count == 2
+    assert [c.args[0] for c in sleep.call_args_list] == [168 + PART_GAP_S, 222 + PART_GAP_S]
 
 
 @pytest.mark.parametrize("kwargs", [

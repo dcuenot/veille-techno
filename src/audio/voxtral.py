@@ -38,6 +38,7 @@ MIN_SIMILARITY = 0.8
 MIN_EXTRA = 3  # letters heard outside the sentence before they are cut off
 MAX_MISSING = 8  # letters of the sentence that may be missing at either end
 SNAP_S = 0.3  # a cut moves to the quietest point this close to the checker's timestamp
+MAX_TAIL_S = 1.0  # sound this long after the last word heard is noise the checker did not write down
 
 
 class VoxtralUnavailable(RuntimeError):
@@ -48,6 +49,7 @@ class Match(NamedTuple):
     ok: bool
     start: float | None = None  # where the sentence starts, when something precedes it
     end: float | None = None  # where it ends, when something follows it
+    last: float | None = None  # where the last word heard in it ends
 
 
 def _squash(text: str) -> str:
@@ -78,6 +80,7 @@ def match_speech(text: str, tokens: list[tuple[str, float, float]]) -> Match:
         ok,
         tokens[owner[start]][1] if start >= MIN_EXTRA else None,
         tokens[owner[end - 1]][2] if len(heard) - end >= MIN_EXTRA else None,
+        tokens[owner[end - 1]][2],
     )
 
 
@@ -216,6 +219,10 @@ class VoxtralTTS:
             match, heard = self._check(text, raw)
             rate = params.framerate
             end = _snap(samples, rate, match.end) if match.end is not None else len(samples)
+            if match.ok and match.end is None and match.last is not None:
+                if len(_trim(samples, rate)) / rate - match.last > MAX_TAIL_S:
+                    end = _snap(samples, rate, match.last + SNAP_S)
+                    logger.info("Cut %.1fs of unread sound after: %r", (len(samples) - end) / rate, text)
             start = _snap(samples, rate, match.start) if match.start is not None else 0
             samples = _trim(samples[start:end], rate)
             if not any(samples):

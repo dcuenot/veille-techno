@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 1.7.1
+
+- Le briefing est envoyé à l'enceinte partie par partie, pour qu'il ne soit plus coupé.
+- Les bruits en fin de phrase que la relecture ne transcrit pas sont retirés.
+
 ## 1.7.0
 
 - Modèles par défaut : `claude-haiku-5-5`, et `claude-sonnet-5-6` en repli, avec un effort « medium ».
