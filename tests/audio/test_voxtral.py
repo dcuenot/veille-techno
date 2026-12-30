@@ -179,7 +179,7 @@ def test_swallowed_first_words_are_rejected():
 )
 def test_a_swallowed_or_garbled_opening_is_rejected(text: str, heard: str):
     match = voxtral.match_speech(text, _tokens(heard))
-    assert not match.ok and not match.opening
+    assert not match.opening
 
 
 def test_a_name_spelled_differently_at_the_opening_is_accepted():
@@ -187,19 +187,63 @@ def test_a_name_spelled_differently_at_the_opening_is_accepted():
     assert voxtral.match_speech(text, _tokens("Selenski doit rencontrer les dirigeants européens ce soir.")).ok
 
 
-def test_the_clip_with_its_opening_wins_over_a_shorter_one_without(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("text", "heard"),
+    [
+        ("Cependant, les marchés restent calmes ce matin.", "pendant, les marchés restent calmes ce matin."),
+        ("Aujourd'hui, les marchés restent calmes partout.", "jourd'hui, les marchés restent calmes partout."),
+    ],
+)
+def test_a_long_first_word_that_lost_a_syllable_is_rejected(text: str, heard: str):
+    assert not voxtral.match_speech(text, _tokens(heard)).opening
+
+
+@pytest.mark.parametrize(
+    ("text", "heard"),
+    [
+        ("Deux chercheurs ont découvert une faille.", "2 chercheurs ont découvert une faille."),
+        ("En 2026, l'Europe change ses règles.", "En deux mille vingt-six, l'Europe change ses règles."),
+    ],
+)
+def test_figures_written_another_way_do_not_reject_the_opening(text: str, heard: str):
+    assert voxtral.match_speech(text, _tokens(heard)).opening
+
+
+@pytest.mark.parametrize(
+    ("heard", "kept"),
+    [
+        # the second clip has its opening and the right content: it wins although longer
+        (["tech, une faille touche des millions de serveurs.",
+          "Côté tech, une faille touche des millions de serveurs."], 3.0),
+        # right content without the opening beats wrong content with it, after two tries
+        (["tech, une faille touche des millions de serveurs.", "Côté tech, tout autre chose.",
+          "tout autre chose ici."], 2.0),
+    ],
+)
+def test_the_opening_decides_only_between_clips_with_the_right_content(tmp_path: Path, heard: list, kept: float):
     text = "Côté tech, une faille touche des millions de serveurs."
-    heard = iter([
-        _tokens("tech, une faille touche des millions de serveurs."),
-        _tokens("Côté tech, tout autre chose."),
-        _tokens("tech, une faille touche des millions de serveurs."),
-    ])
-    clips = iter([_wav(2.0), _wav(3.0), _wav(2.0)])
+    answers = iter([_tokens(h) for h in heard])
+    clips = iter([_wav(2.0), _wav(3.0), _wav(2.5)])
     engine = voxtral.VoxtralTTS(
-        "http://vps", "fr_female", tmp_path, fetch=lambda *_: next(clips), transcribe=lambda wav: next(heard),
+        "http://vps", "fr_female", tmp_path, fetch=lambda *_: next(clips), transcribe=lambda wav: next(answers),
     )
     path = engine.synthesize([BriefingSegment("a", text)], "t", 3600)
-    assert _seconds(path) == pytest.approx(3.0 + voxtral.SEGMENT_PAUSE_S, abs=0.05)
+    assert _seconds(path) == pytest.approx(kept + voxtral.SEGMENT_PAUSE_S, abs=0.05)
+
+
+def test_an_opening_the_checker_never_hears_costs_one_more_attempt(tmp_path: Path):
+    calls: list[str] = []
+
+    def fetch(*_):
+        calls.append("x")
+        return _wav(2.5)
+
+    engine = voxtral.VoxtralTTS(
+        "http://vps", "fr_female", tmp_path, fetch=fetch,
+        transcribe=lambda wav: _tokens("Entropique publie un nouveau modèle ce matin."),
+    )
+    engine.synthesize([BriefingSegment("a", "Anthropic publie un nouveau modèle ce matin.")], "t", 3600)
+    assert len(calls) == voxtral.MAX_OPENING_ATTEMPTS
 
 
 def test_unrelated_speech_is_rejected():
