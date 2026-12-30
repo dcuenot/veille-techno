@@ -169,6 +169,39 @@ def test_swallowed_first_words_are_rejected():
     assert not voxtral.match_speech(TEXT, _tokens("normale pour le test.")).ok
 
 
+@pytest.mark.parametrize(
+    ("text", "heard"),
+    [
+        ("Côté tech, une faille touche des millions de serveurs.", "tech, une faille touche des millions de serveurs."),
+        ("Restons sur la diplomatie avec un sommet à Genève.", "sur la diplomatie avec un sommet à Genève."),
+        ("L'intrusion a été vue par les équipes internes.", "La fusion a été vue par les équipes internes."),
+    ],
+)
+def test_a_swallowed_or_garbled_opening_is_rejected(text: str, heard: str):
+    match = voxtral.match_speech(text, _tokens(heard))
+    assert not match.ok and not match.opening
+
+
+def test_a_name_spelled_differently_at_the_opening_is_accepted():
+    text = "Zelensky doit rencontrer les dirigeants européens ce soir."
+    assert voxtral.match_speech(text, _tokens("Selenski doit rencontrer les dirigeants européens ce soir.")).ok
+
+
+def test_the_clip_with_its_opening_wins_over_a_shorter_one_without(tmp_path: Path):
+    text = "Côté tech, une faille touche des millions de serveurs."
+    heard = iter([
+        _tokens("tech, une faille touche des millions de serveurs."),
+        _tokens("Côté tech, tout autre chose."),
+        _tokens("tech, une faille touche des millions de serveurs."),
+    ])
+    clips = iter([_wav(2.0), _wav(3.0), _wav(2.0)])
+    engine = voxtral.VoxtralTTS(
+        "http://vps", "fr_female", tmp_path, fetch=lambda *_: next(clips), transcribe=lambda wav: next(heard),
+    )
+    path = engine.synthesize([BriefingSegment("a", text)], "t", 3600)
+    assert _seconds(path) == pytest.approx(3.0 + voxtral.SEGMENT_PAUSE_S, abs=0.05)
+
+
 def test_unrelated_speech_is_rejected():
     assert not voxtral.match_speech(TEXT, _tokens("tout autre chose ici")).ok
 

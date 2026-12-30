@@ -37,6 +37,9 @@ MIN_BLOCK = 4  # letters in a row to count as a real match
 MIN_SIMILARITY = 0.8
 MIN_EXTRA = 3  # letters heard outside the sentence before they are cut off
 MAX_MISSING = 8  # letters of the sentence that may be missing at either end
+MIN_HEAD = 6  # letters that open a sentence, or its first word when longer
+MIN_HEAD_SIMILARITY = 0.7  # the voice swallows or garbles openings more than anything else
+HEAD_SLACK = 2  # letters by which the opening may be shifted in what was heard
 SNAP_S = 0.3  # a cut moves to the quietest point this close to the checker's timestamp
 
 
@@ -48,10 +51,22 @@ class Match(NamedTuple):
     ok: bool
     start: float | None = None  # where the sentence starts, when something precedes it
     end: float | None = None  # where it ends, when something follows it
+    opening: bool = True  # its first word was heard
 
 
 def _squash(text: str) -> str:
     return "".join(re.findall(r"\w", text.lower()))
+
+
+def _opening_heard(text: str, heard: str, start: int) -> bool:
+    """Whether the sentence's first letters are where the sentence begins in `heard`."""
+    first_word = _squash((text.split() or [""])[0])
+    head = _squash(text)[:max(len(first_word), MIN_HEAD)]
+    return any(
+        difflib.SequenceMatcher(None, head, heard[at:at + len(head)], autojunk=False).ratio()
+        >= MIN_HEAD_SIMILARITY
+        for at in range(max(start - HEAD_SLACK, 0), start + HEAD_SLACK + 1)
+    )
 
 
 def match_speech(text: str, tokens: list[tuple[str, float, float]]) -> Match:
@@ -65,7 +80,7 @@ def match_speech(text: str, tokens: list[tuple[str, float, float]]) -> Match:
     matcher = difflib.SequenceMatcher(None, expected, heard, autojunk=False)
     blocks = [m for m in matcher.get_matching_blocks() if m.size >= min(MIN_BLOCK, len(expected))]
     if not blocks:
-        return Match(False)
+        return Match(False, opening=False)
     first, last = blocks[0], blocks[-1]
     head_missing = first.a - first.b
     tail_expected = len(expected) - (last.a + last.size)
@@ -73,11 +88,13 @@ def match_speech(text: str, tokens: list[tuple[str, float, float]]) -> Match:
     start = max(first.b - first.a, 0)
     end = min(last.b + last.size + tail_expected, len(heard))
     body = difflib.SequenceMatcher(None, expected, heard[start:end], autojunk=False)
-    ok = body.ratio() >= MIN_SIMILARITY and max(head_missing, tail_missing) <= MAX_MISSING
+    opening = _opening_heard(text, heard, start)
+    ok = opening and body.ratio() >= MIN_SIMILARITY and max(head_missing, tail_missing) <= MAX_MISSING
     return Match(
         ok,
         tokens[owner[start]][1] if start >= MIN_EXTRA else None,
         tokens[owner[end - 1]][2] if len(heard) - end >= MIN_EXTRA else None,
+        opening,
     )
 
 
@@ -192,7 +209,8 @@ class VoxtralTTS:
         self.misread: list[str] = []
 
     def _clip(self, text: str, deadline: float):
-        """Best of up to MAX_ATTEMPTS clips: reads as its text, not too long, then shortest.
+        """Best of up to MAX_ATTEMPTS clips: reads as its text, opening included, not too long,
+        then shortest.
 
         Silent clips are never kept, and no request may run past the deadline.
         """
@@ -223,7 +241,8 @@ class VoxtralTTS:
                 continue
             too_long = len(samples) / rate > limit_s
             too_short = len(samples) / rate < min_clip_seconds(text)
-            rank = (too_short, not match.ok, too_long, len(samples))
+            # A clip that lost its opening is also the shortest: it must not win on length.
+            rank = (too_short, not match.ok, not match.opening, too_long, len(samples))
             if best is None or rank < best[0]:
                 best = (rank, params, samples)
             if match.ok and not too_long:
