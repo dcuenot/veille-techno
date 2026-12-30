@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.7.2
+
+- Une phrase dont le début est avalé ou déformé est refaite.
+
 ## 1.7.1
 
 - Le briefing est envoyé à l'enceinte partie par partie, pour qu'il ne soit plus coupé.
