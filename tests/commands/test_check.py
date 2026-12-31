@@ -9,7 +9,7 @@ from src.config import PublisherConfig, Secrets
 
 def run(make_settings, tmp_path, settings=None, **failures):
     """Run check with every service faked; `failures` maps a probe to the error it raises."""
-    probes = ["_weather", "_sources", "_subscription", "_api", "_polly", "_s3", "_voxtral"]
+    probes = ["_weather", "_sources", "_subscription", "_api", "_polly", "_s3", "_voxtral", "_gemini"]
     fakes = {name: MagicMock(return_value="ok", side_effect=failures.get(name)) for name in probes}
     with patch.object(check, "load_config", return_value=settings or make_settings()), \
             patch.object(check, "ha_publisher") as publisher_cls, patch.multiple(check, **fakes):
@@ -27,6 +27,7 @@ def test_each_configured_service_is_tried_and_reported(make_settings, tmp_path):
     fakes["_api"].assert_called_once()
     fakes["_subscription"].assert_not_called()  # no token
     fakes["_voxtral"].assert_not_called()  # no server
+    fakes["_gemini"].assert_not_called()  # no key
 
 
 def test_a_request_error_is_reported_without_its_url(make_settings, tmp_path):

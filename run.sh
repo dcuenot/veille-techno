@@ -15,12 +15,14 @@ AWS_SECRET_ACCESS_KEY=$(jq -r '.aws_secret_access_key // ""' "$OPTIONS_FILE")
 AWS_DEFAULT_REGION=$(jq -r '.aws_default_region // "eu-west-3"' "$OPTIONS_FILE")
 OWM_API_KEY=$(jq -r '.owm_api_key // ""' "$OPTIONS_FILE")
 CLAUDE_CODE_OAUTH_TOKEN=$(jq -r '.claude_oauth_token // ""' "$OPTIONS_FILE")
+GEMINI_API_KEY=$(jq -r '.gemini_api_key // ""' "$OPTIONS_FILE")
 export ANTHROPIC_API_KEY
 export CLAUDE_CODE_OAUTH_TOKEN
 export AWS_ACCESS_KEY_ID
 export AWS_SECRET_ACCESS_KEY
 export AWS_DEFAULT_REGION
 export OWM_API_KEY
+export GEMINI_API_KEY
 
 # HA API access via Supervisor (auto-injected)
 export HA_URL="http://supervisor/core"

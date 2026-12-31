@@ -16,10 +16,17 @@ configuration:
     name: Clé OpenWeatherMap
   polly_voice:
     name: Voix Polly
-    description: Voix de secours quand Voxtral ne répond pas.
+    description: Voix de secours quand Gemini ou Voxtral ne répond pas.
   voxtral_url:
     name: Serveur Voxtral
-    description: Adresse du serveur de synthèse vocale. Vide pour n'utiliser que Polly.
+    description: Adresse du serveur de synthèse vocale, ignorée si une clé Gemini est renseignée.
+  gemini_api_key:
+    name: Clé API Gemini
+    description: Facultative. Renseignée, le briefing est lu par Gemini, avec Polly en secours.
+  gemini_voice:
+    name: Voix Gemini
+  gemini_model:
+    name: Modèle de voix Gemini
   weather_city:
     name: Ville
   weather_lat:

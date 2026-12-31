@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 1.9.0
+
+- Nouvelle voix possible : la synthèse vocale de Gemini (voix « Kore » par défaut), activée par
+  l'option `gemini_api_key`, avec Polly en secours. Voxtral n'est alors plus utilisé.
+
 ## 1.8.0
 
 - Son du briefing moins étouffé : MP3 en 24 kHz mono, avec un gain constant et un limiteur.

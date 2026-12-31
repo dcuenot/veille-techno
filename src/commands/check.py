@@ -11,6 +11,7 @@ import boto3
 import requests
 from botocore.exceptions import BotoCoreError
 
+from src.audio.gemini import request_speech
 from src.audio.voxtral import check_url, fetch_speech, transcriber
 from src.commands.common import ha_publisher, setup_logging
 from src.commands.prepare import MIN_ARTICLES, NO_CLAUDE_MESSAGE, _build_sources, collect_all
@@ -61,6 +62,14 @@ def _polly(settings: Settings) -> str:
     return settings.audio.voice
 
 
+def _gemini(settings: Settings) -> str:
+    audio = settings.audio
+    parts = request_speech(settings.secrets.gemini_api_key, audio.gemini_model, audio.gemini_voice, PHRASE, 120)
+    if not parts:
+        raise RuntimeError("réponse sans son")
+    return f"{audio.gemini_model}, voix {audio.gemini_voice}"
+
+
 def _s3(settings: Settings) -> str:
     """Upload a file, read it back without credentials as Alexa does, delete it."""
     bucket = settings.publisher.s3_bucket
@@ -95,6 +104,8 @@ def checks(settings: Settings) -> list[tuple[str, Callable[[], str]]]:
     if secrets.anthropic_api_key:
         found.append(("Claude (API)", _api))
     found += [("Polly", _polly), ("S3", _s3)]
+    if secrets.gemini_api_key:
+        found.append(("Gemini (voix)", _gemini))
     if settings.audio.voxtral_url:
         found.append(("Voxtral et Whisper", _voxtral))
     return [(name, lambda run=run: run(settings)) for name, run in found]

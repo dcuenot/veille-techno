@@ -30,6 +30,8 @@ class AudioConfig:
     output_dir: str
     voxtral_url: str = ""
     voxtral_voice: str = "fr_female"
+    gemini_voice: str = "Kore"
+    gemini_model: str = "gemini-3.8-flash-lite-tts"
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,7 @@ class Secrets:
     aws_secret_access_key: str = ""
     aws_default_region: str = "eu-west-3"
     owm_api_key: str = ""
+    gemini_api_key: str = ""
     ha_url: str = ""
     ha_token: str = ""
 
@@ -97,6 +100,7 @@ def load_config(options_path: Path) -> Settings:
         aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
         aws_default_region=os.environ.get("AWS_DEFAULT_REGION", "eu-west-3"),
         owm_api_key=os.environ.get("OWM_API_KEY", ""),
+        gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),  # pasted keys
         ha_url=os.environ.get("HA_URL", ""),
         ha_token=os.environ.get("HA_TOKEN", ""),
     )
@@ -116,6 +120,8 @@ def load_config(options_path: Path) -> Settings:
             voice=options["polly_voice"],
             output_dir=str(app_dir / "output"),
             voxtral_url=options.get("voxtral_url") or "",
+            gemini_voice=options.get("gemini_voice") or AudioConfig.gemini_voice,
+            gemini_model=options.get("gemini_model") or AudioConfig.gemini_model,
         ),
         publisher=PublisherConfig(
             ha_media_dir=os.environ.get("MEDIA_DIR", "media"), s3_bucket=options.get("s3_bucket") or ""

@@ -17,6 +17,15 @@ data:
   input: check
 ```
 
+## Voix
+
+La première voix configurée lit le briefing, et Polly prend le relais si elle échoue :
+
+1. **Gemini**, si `gemini_api_key` est renseignée (clé créée dans Google AI Studio). Le texte du
+   briefing, ville de la météo comprise, est envoyé à Google.
+2. **Voxtral**, si `voxtral_url` est renseignée.
+3. **Polly** sinon.
+
 ## Commandes
 
 | Commande | Effet |

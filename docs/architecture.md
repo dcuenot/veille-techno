@@ -13,7 +13,7 @@ sequenceDiagram
   participant HA as Home Assistant
   participant AO as Add-on
   participant IA as Claude
-  participant V as Voxtral et Whisper
+  participant V as Voxtral et Whisper (ou API Gemini)
   participant S3
   participant E as Echo
   Note over HA,AO: Réveil moins 90 min
@@ -48,7 +48,7 @@ flowchart TD
   A["prepare"] --> B{"Au moins 5 articles ?"}
   B -->|non| N["Notification d'échec"]
   B -->|oui| C{"CLI Claude disponible ?"}
-  C -->|oui| E{"Voxtral dans le budget ?"}
+  C -->|oui| E{"Voix Gemini ou Voxtral dans le budget ?"}
   C -->|non| D{"API Anthropic disponible ?"}
   D -->|oui| E
   D -->|non| N

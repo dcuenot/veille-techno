@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from src.audio.gemini import GeminiTTS, GeminiUnavailable
 from src.audio.polly import PollyTTS
 from src.audio.probe import mp3_duration
 from src.audio.voxtral import VoxtralTTS, VoxtralUnavailable, check_url, transcriber
@@ -79,7 +80,7 @@ def collect_all(sources: list[Source], counts: dict[str, int] | None = None) -> 
 # A voice alone: one channel keeps the whole bitrate, and 24 kHz (what Voxtral produces,
 # and the most Alexa takes) keeps the consonants. The radio chunks keep their own settings.
 BRIEFING_ENCODE_ARGS = ["-ac", "1", "-codec:a", "libmp3lame", "-b:a", "48k", "-ar", "24000"]
-# Voxtral (WAV) comes out much quieter than Polly: one gain for the whole briefing.
+# The WAV voices (Voxtral, Gemini): one gain for the whole briefing, to a level close to Polly's.
 VOXTRAL_TARGET_LUFS = -16.0
 MAX_GAIN_DB = 20.0
 
@@ -111,18 +112,36 @@ def _told(articles: list[Article], segments: list[BriefingSegment]) -> list[Arti
     return [articles[n - 1] for n in sorted(numbers) if 0 < n <= len(articles)]
 
 
-def synthesize_briefing(settings: Settings, segments: list, ssml: str, name: str, budget_s: float) -> Path:
-    """Voxtral on the VPS when configured, Polly otherwise or as a fallback."""
-    if settings.audio.voxtral_url:
+def synthesize_briefing(
+    settings: Settings, segments: list, ssml: str, name: str, budget_s: float
+) -> tuple[Path, str]:
+    """The audio and the engine that voiced it.
+
+    Gemini when a key is set, else Voxtral when a server is set. Polly otherwise, or when they fail.
+    """
+    if settings.secrets.gemini_api_key:
+        gemini = GeminiTTS(
+            settings.secrets.gemini_api_key, settings.audio.gemini_voice, settings.audio.gemini_model,
+            settings.audio.output_dir,
+        )
+        try:
+            return gemini.synthesize(segments, name, budget_s), "Gemini"
+        except GeminiUnavailable as error:
+            logger.warning("Gemini unavailable, falling back to Polly: %s", error)
+        except Exception as error:  # whatever happens, there must be a briefing
+            # The type only: the text of an unforeseen error might quote the key.
+            logger.warning("Gemini failed, falling back to Polly: %s", type(error).__name__)
+    elif settings.audio.voxtral_url:
         engine = VoxtralTTS(
             settings.audio.voxtral_url, settings.audio.voxtral_voice, settings.audio.output_dir,
             transcribe=transcriber(check_url(settings.audio.voxtral_url)),
         )
         try:
-            return engine.synthesize(segments, name, budget_s)
+            return engine.synthesize(segments, name, budget_s), "Voxtral"
         except VoxtralUnavailable as error:
             logger.warning("Voxtral unavailable, falling back to Polly: %s", error)
-    return PollyTTS(voice=settings.audio.voice, output_dir=settings.audio.output_dir).synthesize(ssml, name)
+    polly = PollyTTS(voice=settings.audio.voice, output_dir=settings.audio.output_dir)
+    return polly.synthesize(ssml, name), "Polly"
 
 
 def run_pipeline(config_path: Path, budget_min: float = DEFAULT_BUDGET_MIN) -> None:
@@ -209,8 +228,7 @@ def _prepare(settings: Settings, budget_min: float) -> None:
         logger.info("SSML saved to %s (%d chars)", ssml_path, len(ssml))
 
         day = today()
-        mp3_path = synthesize_briefing(settings, segments, ssml, f"briefing-{day}", budget_min * 60)
-        voice = "Voxtral" if mp3_path.suffix == ".wav" else "Polly"
+        mp3_path, voice = synthesize_briefing(settings, segments, ssml, f"briefing-{day}", budget_min * 60)
         logger.info("Audio synthesized in %.1fs", time.monotonic() - start)
 
         logger.info("Step 5: Converting for Alexa...")
