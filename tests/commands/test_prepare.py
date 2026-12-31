@@ -1,19 +1,23 @@
 import json
 import logging
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from src.audio.voxtral import VoxtralUnavailable
 from src.commands.common import PARIS, setup_logging
 from src.commands.prepare import (
-    VOXTRAL_LOUDNESS,
+    BRIEFING_ENCODE_ARGS,
     _build_sources,
     _told,
     collect_all,
     run_pipeline,
     synthesize_briefing,
     to_alexa_chunks,
+    voxtral_filters,
 )
 from src.config import LoggingConfig, Secrets, SourceConfig
 from src.editor.briefing import BriefingSegment
@@ -203,13 +207,38 @@ def test_briefing_uses_polly_without_a_voxtral_server(voxtral_cls, polly_cls, tm
     polly_cls.return_value.synthesize.assert_called_once()
 
 
+@patch("src.commands.prepare.voxtral_filters", return_value="gain")
 @patch("src.commands.prepare.split_at_pauses", return_value=["chunk"])
-def test_only_voxtral_audio_has_its_loudness_raised(split):
+def test_only_voxtral_audio_has_its_loudness_raised(split, _filters):
     to_alexa_chunks(Path("b.wav"))
-    split.assert_called_with(Path("b.wav"), filters=VOXTRAL_LOUDNESS)
+    split.assert_called_with(Path("b.wav"), filters="gain", encode=BRIEFING_ENCODE_ARGS)
 
     to_alexa_chunks(Path("b.mp3"))
-    split.assert_called_with(Path("b.mp3"), filters="anull", fade=False)
+    split.assert_called_with(Path("b.mp3"), filters="anull", fade=False, encode=BRIEFING_ENCODE_ARGS)
+
+
+@pytest.mark.parametrize(("measured", "gain"), [("-27.1", "11.1"), ("-70.0", "20.0"), ("-12.0", "-4.0")])
+def test_the_gain_brings_the_briefing_to_its_target(measured: str, gain: str):
+    stderr = f"I: -99.0 LUFS\n  Integrated loudness:\n    I:         {measured} LUFS\n"
+    run = MagicMock(return_value=MagicMock(returncode=0, stderr=stderr))
+
+    assert voxtral_filters(Path("b.wav"), run) == f"highpass=f=60,volume={gain}dB,alimiter=limit=0.84:level=false"
+
+
+def test_a_real_briefing_is_encoded_in_24_khz_mono(tmp_path: Path):
+    raw = tmp_path / "b.wav"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=300:duration=2", "-ac", "1", "-ar", "24000",
+         str(raw)], check=True,
+    )
+
+    (chunk,) = to_alexa_chunks(raw)
+
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=sample_rate,channels,bit_rate", "-of", "csv=p=0",
+         str(chunk)], capture_output=True, text=True, check=True,
+    )
+    assert probe.stdout.strip() == "24000,1,48000"
 
 
 def test_http_client_logs_never_go_below_error(make_settings, tmp_path, monkeypatch):
