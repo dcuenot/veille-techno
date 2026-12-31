@@ -116,15 +116,16 @@ def says_it_all(text: str, heard: str) -> bool:
     )
 
 
-def _last_pause(samples: array.array, rate: int) -> tuple[int, int] | None:
-    """(start, end) in samples of the last pause that has sound on both sides."""
+def _pauses(samples: array.array, rate: int) -> list[tuple[int, int]]:
+    """(start, end) in samples of the pauses that have sound on both sides, last first."""
     frame = int(0.02 * rate)
     limit = SPEECH_THRESHOLD * max(abs(x) for x in samples)
     loud = [i for i in range(0, len(samples), frame) if max(map(abs, samples[i:i + frame])) >= limit]
-    for before, after in reversed(list(zip(loud, loud[1:], strict=False))):
-        if after - before - frame >= MIN_GAP_S * rate:
-            return before + frame, after
-    return None
+    return [
+        (before + frame, after)
+        for before, after in reversed(list(zip(loud, loud[1:], strict=False)))
+        if after - before - frame >= MIN_GAP_S * rate
+    ]
 
 
 def _wav_bytes(samples: array.array, params: wave._wave_params) -> bytes:
@@ -301,17 +302,18 @@ class VoxtralTTS:
         the whole clip. Nothing is cut unless the part kept reads as the whole sentence.
         """
         rate = params.framerate
-        while self.transcribe is not None:
-            pause = _last_pause(samples, rate)
-            if pause is None or len(samples) - pause[1] > MAX_STRAY_S * rate:
+        length, kept = len(samples), samples
+        # A noise may hold a pause of its own, so the earlier ones are tried too.
+        for start, end in _pauses(samples, rate):
+            if self.transcribe is None or length - end > MAX_STRAY_S * rate:
                 break
-            head = samples[: pause[0] + int(CLIP_MARGIN_S * rate)]
+            head = samples[: start + int(CLIP_MARGIN_S * rate)]
             match, heard = self._check(text, _wav_bytes(head, params))
-            if not (match.ok and says_it_all(text, heard)):
-                break
-            logger.info("Cut %.1fs of stray sound after: %r", (len(samples) - len(head)) / rate, text)
-            samples = head
-        return samples
+            if match.ok and says_it_all(text, heard):
+                kept = head
+        if len(kept) < length:
+            logger.info("Cut %.1fs of stray sound after: %r", (length - len(kept)) / rate, text)
+        return kept
 
     def _check(self, text: str, wav: bytes) -> tuple[Match, str]:
         """Whisper check; an unreachable checker never stops the briefing."""

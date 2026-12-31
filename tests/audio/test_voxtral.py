@@ -417,6 +417,32 @@ def test_sound_after_a_pause_is_cut_only_when_the_sentence_is_complete(
     assert _seconds(path) == pytest.approx(kept + voxtral.SEGMENT_PAUSE_S, abs=0.15)
 
 
+def test_a_noise_with_a_pause_of_its_own_is_cut_whole(tmp_path: Path):
+    text = "C'est la fin de ce dernier briefing de l'année."
+    clip = _speech((2.0, 1000), (0.5, 0), (0.6, 1000), (0.4, 0), (0.6, 1000))
+
+    def transcribe(wav: bytes):
+        # with the first burst still in it, the head does not end like the sentence
+        return _tokens(text + " D'accord." if 2.5 < _wav_seconds(wav) < 3.5 else text)
+
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=lambda *_: clip, transcribe=transcribe)
+    path = engine.synthesize([BriefingSegment("a", text)], "t", 3600)
+
+    assert _seconds(path) == pytest.approx(2.0 + voxtral.SEGMENT_PAUSE_S, abs=0.15)
+
+
+@pytest.mark.parametrize(
+    ("heard", "complete"),
+    [
+        ("Il a répondu sans hésiter, non.", True),
+        ("Il a répondu sans hésiter,", False),  # too short
+        ("Il a répondu sans hésiter, oui oui.", False),  # ends otherwise
+    ],
+)
+def test_a_sentence_is_complete_only_with_its_length_and_its_ending(heard: str, complete: bool):
+    assert voxtral.says_it_all("Il a répondu sans hésiter, non.", heard) is complete
+
+
 def test_a_long_stretch_after_a_pause_is_not_even_checked(tmp_path: Path):
     calls: list[float] = []
 
