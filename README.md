@@ -26,6 +26,7 @@ flowchart LR
     WHI["Whisper"]
   end
   CLAUDE["Claude : CLI, puis API en secours"]
+  GEMINI["API Gemini : voix, facultative"]
   POLLY["Amazon Polly, en secours"]
   S3[("S3")]
   ECHO["Enceintes Echo"]
@@ -38,6 +39,7 @@ flowchart LR
   RF --> RADIO
   BRIEF --> CLAUDE
   BRIEF --> VOX
+  BRIEF --> GEMINI
   BRIEF --> WHI
   BRIEF -.-> POLLY
   BRIEF --> S3
@@ -86,7 +88,9 @@ git clone https://github.com/dcuenot/veille-techno veille_techno
 | `owm_api_key` | Cle OpenWeatherMap (gratuit) |
 | `weather_city` / `weather_lat` / `weather_lon` | Localisation meteo |
 | `s3_bucket` | Bucket S3 pour heberger les MP3 |
-| `polly_voice` | Voix Polly (defaut: Lea), secours si Voxtral ne repond pas |
+| `polly_voice` | Voix Polly (defaut: Lea), secours si Gemini ou Voxtral ne repond pas |
+| `gemini_api_key` | Cle API Gemini, facultative. Renseignee, Gemini lit le briefing (Polly en secours) et `voxtral_url` est ignore |
+| `gemini_voice`, `gemini_model` | Voix (defaut: Kore) et modele (defaut: `gemini-3.8-flash-lite-tts`) |
 | `voxtral_url` | Serveur Voxtral auto-heberge (ex. `http://100.x.y.z:8808`), vide = Polly. Un serveur Whisper (port 8809) relit chaque phrase, voir [les serveurs de voix](docs/architecture.md#serveurs-de-voix) |
 | `editor_model` | Modele Claude (defaut: claude-haiku-5-5) |
 | `fallback_model` | Modele du repli API quand la CLI echoue (defaut: claude-sonnet-5-6) |
@@ -169,7 +173,8 @@ Ces helpers peuvent etre mis a jour via un Raccourci iOS qui envoie l'heure d'al
 
 #### 1. Prepare (90 min avant le reveil)
 
-Voxtral met 35 a 55 min : `prepare:75` lui laisse 75 min avant de passer a Polly.
+Voxtral met 35 a 55 min : `prepare:75` lui laisse 75 min avant de passer a Polly. Avec Gemini, quelques
+minutes suffisent.
 
 ```yaml
 alias: "Veille Techno - Prepare"
@@ -330,6 +335,9 @@ python -m src --options config/options.json check
 Avec Voxtral et l'abonnement Claude, il reste, en plus du serveur de voix et de l'abonnement,
 le stockage S3 et les secours, soit moins de 1 EUR par mois. Sans eux : environ 16 USD par million de caracteres pour Polly (voix
 neuronale) et l'API Claude au tarif du modele choisi.
+
+La voix Gemini a une offre gratuite limitee en nombre de requetes, puis se paie au volume (voir les
+[tarifs de l'API Gemini](https://ai.google.dev/gemini-api/docs/pricing)).
 
 ## Licence
 

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.audio.gemini import GeminiUnavailable
 from src.audio.voxtral import VoxtralUnavailable
 from src.commands.common import PARIS, setup_logging
 from src.commands.prepare import (
@@ -176,8 +177,8 @@ def test_build_sources_all_types(tmp_path, make_settings):
     assert len(sources) == 3
 
 
-def _audio_settings(tmp_path, url):
-    return MagicMock(audio=MagicMock(voice="Lea", output_dir=str(tmp_path),
+def _audio_settings(tmp_path, url, gemini_key=""):
+    return MagicMock(secrets=Secrets(gemini_api_key=gemini_key), audio=MagicMock(voice="Lea", output_dir=str(tmp_path),
                                      voxtral_url=url, voxtral_voice="fr_female"))
 
 
@@ -185,8 +186,8 @@ def _audio_settings(tmp_path, url):
 @patch("src.commands.prepare.VoxtralTTS")
 def test_briefing_uses_voxtral_when_configured(voxtral_cls, polly_cls, tmp_path):
     voxtral_cls.return_value.synthesize.return_value = tmp_path / "b.wav"
-    path = synthesize_briefing(_audio_settings(tmp_path, "http://vps"), [], "<speak/>", "b", 600)
-    assert path == tmp_path / "b.wav"
+    path, voice = synthesize_briefing(_audio_settings(tmp_path, "http://vps"), [], "<speak/>", "b", 600)
+    assert path == tmp_path / "b.wav" and voice == "Voxtral"
     polly_cls.assert_not_called()
 
 
@@ -195,8 +196,8 @@ def test_briefing_uses_voxtral_when_configured(voxtral_cls, polly_cls, tmp_path)
 def test_briefing_falls_back_to_polly(voxtral_cls, polly_cls, tmp_path):
     voxtral_cls.return_value.synthesize.side_effect = VoxtralUnavailable("down")
     polly_cls.return_value.synthesize.return_value = tmp_path / "b.mp3"
-    path = synthesize_briefing(_audio_settings(tmp_path, "http://vps"), [], "<speak/>", "b", 600)
-    assert path == tmp_path / "b.mp3"
+    path, voice = synthesize_briefing(_audio_settings(tmp_path, "http://vps"), [], "<speak/>", "b", 600)
+    assert path == tmp_path / "b.mp3" and voice == "Polly"
 
 
 @patch("src.commands.prepare.PollyTTS")
@@ -205,6 +206,23 @@ def test_briefing_uses_polly_without_a_voxtral_server(voxtral_cls, polly_cls, tm
     synthesize_briefing(_audio_settings(tmp_path, ""), [], "<speak/>", "b", 600)
     voxtral_cls.assert_not_called()
     polly_cls.return_value.synthesize.assert_called_once()
+
+
+@pytest.mark.parametrize("fails", [False, True])
+@patch("src.commands.prepare.PollyTTS")
+@patch("src.commands.prepare.VoxtralTTS")
+@patch("src.commands.prepare.GeminiTTS")
+def test_a_gemini_key_takes_over_from_voxtral_with_polly_behind(gemini_cls, voxtral_cls, polly_cls, fails, tmp_path):
+    gemini_cls.return_value.synthesize.return_value = tmp_path / "b.wav"
+    if fails:
+        gemini_cls.return_value.synthesize.side_effect = GeminiUnavailable("HTTP 429")
+    settings = _audio_settings(tmp_path, "http://vps", gemini_key="k")
+
+    _, voice = synthesize_briefing(settings, [], "<speak/>", "b", 600)
+
+    assert voice == ("Polly" if fails else "Gemini")
+    assert polly_cls.called is fails
+    voxtral_cls.assert_not_called()
 
 
 @patch("src.commands.prepare.voxtral_filters", return_value="gain")
