@@ -100,7 +100,7 @@ def load_config(options_path: Path) -> Settings:
         aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
         aws_default_region=os.environ.get("AWS_DEFAULT_REGION", "eu-west-3"),
         owm_api_key=os.environ.get("OWM_API_KEY", ""),
-        gemini_api_key=os.environ.get("GEMINI_API_KEY", ""),
+        gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),  # pasted keys
         ha_url=os.environ.get("HA_URL", ""),
         ha_token=os.environ.get("HA_TOKEN", ""),
     )

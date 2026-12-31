@@ -208,20 +208,22 @@ def test_briefing_uses_polly_without_a_voxtral_server(voxtral_cls, polly_cls, tm
     polly_cls.return_value.synthesize.assert_called_once()
 
 
-@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("failure", [None, GeminiUnavailable("HTTP 429"), AttributeError("SECRET")])
 @patch("src.commands.prepare.PollyTTS")
 @patch("src.commands.prepare.VoxtralTTS")
 @patch("src.commands.prepare.GeminiTTS")
-def test_a_gemini_key_takes_over_from_voxtral_with_polly_behind(gemini_cls, voxtral_cls, polly_cls, fails, tmp_path):
+def test_a_gemini_key_takes_over_from_voxtral_with_polly_behind(
+    gemini_cls, voxtral_cls, polly_cls, failure, tmp_path, caplog
+):
     gemini_cls.return_value.synthesize.return_value = tmp_path / "b.wav"
-    if fails:
-        gemini_cls.return_value.synthesize.side_effect = GeminiUnavailable("HTTP 429")
+    gemini_cls.return_value.synthesize.side_effect = failure
     settings = _audio_settings(tmp_path, "http://vps", gemini_key="k")
 
     _, voice = synthesize_briefing(settings, [], "<speak/>", "b", 600)
 
-    assert voice == ("Polly" if fails else "Gemini")
-    assert polly_cls.called is fails
+    assert voice == ("Polly" if failure else "Gemini")
+    assert polly_cls.called is bool(failure)
+    assert "SECRET" not in caplog.text
     voxtral_cls.assert_not_called()
 
 

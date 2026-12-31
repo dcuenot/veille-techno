@@ -80,7 +80,7 @@ def collect_all(sources: list[Source], counts: dict[str, int] | None = None) -> 
 # A voice alone: one channel keeps the whole bitrate, and 24 kHz (what Voxtral produces,
 # and the most Alexa takes) keeps the consonants. The radio chunks keep their own settings.
 BRIEFING_ENCODE_ARGS = ["-ac", "1", "-codec:a", "libmp3lame", "-b:a", "48k", "-ar", "24000"]
-# Voxtral (WAV) comes out much quieter than Polly: one gain for the whole briefing.
+# The WAV voices (Voxtral, Gemini): one gain for the whole briefing, to a level close to Polly's.
 VOXTRAL_TARGET_LUFS = -16.0
 MAX_GAIN_DB = 20.0
 
@@ -128,6 +128,9 @@ def synthesize_briefing(
             return gemini.synthesize(segments, name, budget_s), "Gemini"
         except GeminiUnavailable as error:
             logger.warning("Gemini unavailable, falling back to Polly: %s", error)
+        except Exception as error:  # whatever happens, there must be a briefing
+            # The type only: the text of an unforeseen error might quote the key.
+            logger.warning("Gemini failed, falling back to Polly: %s", type(error).__name__)
     elif settings.audio.voxtral_url:
         engine = VoxtralTTS(
             settings.audio.voxtral_url, settings.audio.voxtral_voice, settings.audio.output_dir,

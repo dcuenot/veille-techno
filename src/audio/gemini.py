@@ -24,7 +24,9 @@ REQUEST_TIMEOUT_S = 300
 MAX_ATTEMPTS = 4
 RETRY_WAIT_S = 65  # the free tier counts requests per minute
 SPOKEN_CHARS_PER_S = 15
-MIN_SPOKEN_SHARE = 0.5  # audio shorter than this share of the expected length is cut off
+MIN_SPOKEN_SHARE = 0.65  # audio shorter than this share of the expected length is cut off
+MAX_SPOKEN_SHARE = 2.0  # longer than this, plus a margin, the model is babbling
+MAX_MARGIN_S = 10
 
 
 class GeminiUnavailable(RuntimeError):
@@ -63,9 +65,12 @@ def request_speech(api_key: str, model: str, voice: str, text: str, timeout_s: f
         timeout=(min(10, timeout_s), timeout_s),
     )
     response.raise_for_status()
+    answer = response.json()
+    if answer.get("status") != "completed":
+        raise ValueError("unfinished answer")
     return [
         base64.b64decode(part["data"])
-        for step in response.json()["steps"] if step.get("type") == "model_output"
+        for step in answer["steps"] if step.get("type") == "model_output"
         for part in step.get("content", []) if part.get("type") == "audio"
     ]
 
@@ -74,13 +79,15 @@ def _retryable(error: Exception) -> bool:
     if isinstance(error, requests.HTTPError):
         status = error.response.status_code
         return status == 429 or status >= 500
-    return True
+    return not isinstance(error, requests.exceptions.InvalidHeader)  # a malformed key stays so
 
 
 def _reason(error: Exception) -> str:
-    """Without the response body, which may echo the request."""
+    """A request error may quote a header, so the key: only its kind is given."""
     if isinstance(error, requests.HTTPError):
         return f"HTTP {error.response.status_code}"
+    if isinstance(error, requests.RequestException):
+        return type(error).__name__
     return f"{type(error).__name__}: {error}"
 
 
@@ -118,8 +125,9 @@ class GeminiTTS:
                 if params is None:
                     raise ValueError("no audio in the answer")
                 seconds = len(frames) / (params.framerate * params.sampwidth * params.nchannels)
-                if seconds < len(text) / SPOKEN_CHARS_PER_S * MIN_SPOKEN_SHARE:
-                    raise ValueError(f"only {seconds:.0f}s of audio for {len(text)} characters")
+                expected = len(text) / SPOKEN_CHARS_PER_S
+                if not expected * MIN_SPOKEN_SHARE <= seconds <= expected * MAX_SPOKEN_SHARE + MAX_MARGIN_S:
+                    raise ValueError(f"{seconds:.0f}s of audio for {len(text)} characters")
                 return params, frames
             except (requests.RequestException, ValueError, KeyError, TypeError, wave.Error, EOFError) as error:
                 last = attempt == MAX_ATTEMPTS or not _retryable(error)

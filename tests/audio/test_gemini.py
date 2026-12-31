@@ -80,7 +80,7 @@ def test_a_passing_failure_is_tried_again(tmp_path, failure):
 def test_cut_off_audio_is_refused(tmp_path):
     fetch = MagicMock(return_value=[wav(1)])
 
-    with pytest.raises(GeminiUnavailable, match="only 1s of audio"):
+    with pytest.raises(GeminiUnavailable, match="1s of audio"):
         tts(tmp_path, fetch).synthesize([news("a" * 300)], "b", 600)
 
     assert fetch.call_count == MAX_ATTEMPTS
@@ -106,7 +106,7 @@ def test_no_wait_is_started_that_the_budget_cannot_hold(tmp_path):
 
 
 def test_the_key_goes_in_a_header_and_every_audio_part_is_decoded():
-    answer = {"steps": [
+    answer = {"status": "completed", "steps": [
         {"type": "thought"},
         {"type": "model_output", "content": [{"type": "audio", "data": base64.b64encode(b"one").decode()}]},
     ]}
@@ -117,3 +117,25 @@ def test_the_key_goes_in_a_header_and_every_audio_part_is_decoded():
     url, sent = post.call_args.args[0], post.call_args.kwargs
     assert "key" not in url and sent["headers"] == {"x-goog-api-key": "key"}
     assert sent["json"]["generation_config"] == {"speech_config": [{"voice": "Kore"}]}
+
+
+def test_a_key_quoted_by_a_request_error_is_neither_retried_nor_repeated(tmp_path, caplog):
+    fetch = MagicMock(side_effect=requests.exceptions.InvalidHeader("in header value: 'SECRET'"))
+
+    with pytest.raises(GeminiUnavailable) as error:
+        tts(tmp_path, fetch).synthesize([news("Un.")], "b", 600)
+
+    assert str(error.value) == "InvalidHeader" and fetch.call_count == 1
+    assert "SECRET" not in caplog.text
+
+
+def test_runaway_audio_is_refused(tmp_path):
+    with pytest.raises(GeminiUnavailable):
+        tts(tmp_path, MagicMock(return_value=[wav(30)])).synthesize([news("Un.")], "b", 600)
+
+
+def test_an_unfinished_answer_is_refused():
+    with patch("src.audio.gemini.requests.post") as post:
+        post.return_value.json.return_value = {"status": "incomplete", "steps": []}
+        with pytest.raises(ValueError, match="unfinished"):
+            request_speech("key", "model", "Kore", "Bonjour.", 60)
