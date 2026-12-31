@@ -42,6 +42,10 @@ NUMBER_WORDS = 3  # a figure among the first words is written too many ways to c
 MIN_HEAD_SIMILARITY = 0.7  # the voice swallows or garbles openings more than anything else
 HEAD_SLACK = 2  # letters by which the opening may be shifted in what was heard
 MAX_OPENING_ATTEMPTS = 2  # a name the checker always spells its own way must not cost more
+MIN_GAP_S = 0.3  # a pause this long may separate the sentence from a noise the voice added
+MAX_STRAY_S = 2.5  # longer than this after a pause is taken to be speech
+END_LETTERS = 6  # letters that close a sentence
+END_SIMILARITY = 0.8
 SNAP_S = 0.3  # a cut moves to the quietest point this close to the checker's timestamp
 
 
@@ -99,6 +103,37 @@ def match_speech(text: str, tokens: list[tuple[str, float, float]]) -> Match:
         tokens[owner[end - 1]][2] if len(heard) - end >= MIN_EXTRA else None,
         opening,
     )
+
+
+def says_it_all(text: str, heard: str) -> bool:
+    """Whether what was heard holds the whole sentence, down to its last letters."""
+    expected, heard = _squash(text), _squash(heard)
+    end = expected[-END_LETTERS:]
+    return (
+        len(heard) >= len(expected) - MIN_EXTRA + 1
+        and difflib.SequenceMatcher(None, expected, heard, autojunk=False).ratio() >= MIN_SIMILARITY
+        and difflib.SequenceMatcher(None, end, heard[-len(end):], autojunk=False).ratio() >= END_SIMILARITY
+    )
+
+
+def _pauses(samples: array.array, rate: int) -> list[tuple[int, int]]:
+    """(start, end) in samples of the pauses that have sound on both sides, last first."""
+    frame = int(0.02 * rate)
+    limit = SPEECH_THRESHOLD * max(abs(x) for x in samples)
+    loud = [i for i in range(0, len(samples), frame) if max(map(abs, samples[i:i + frame])) >= limit]
+    return [
+        (before + frame, after)
+        for before, after in reversed(list(zip(loud, loud[1:], strict=False)))
+        if after - before - frame >= MIN_GAP_S * rate
+    ]
+
+
+def _wav_bytes(samples: array.array, params: wave._wave_params) -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
+        out.setparams(params)
+        out.writeframes(samples.tobytes())
+    return buffer.getvalue()
 
 
 def check_url(url: str) -> str:
@@ -242,6 +277,7 @@ class VoxtralTTS:
             if not any(samples):
                 logger.warning("Silent clip, attempt %d: %r", attempt + 1, text)
                 continue
+            samples = self._drop_stray_tail(text, samples, params)
             too_long = len(samples) / rate > limit_s
             too_short = len(samples) / rate < min_clip_seconds(text)
             # A clip that lost its opening is also the shortest: it must not win on length.
@@ -258,6 +294,26 @@ class VoxtralTTS:
         if rank[0] or rank[1] or rank[3]:
             self.misread.append(text)
         return params, samples[: int(limit_s * params.framerate)]
+
+    def _drop_stray_tail(self, text: str, samples: array.array, params: wave._wave_params) -> array.array:
+        """Cut what follows a pause when the sentence is already complete before it.
+
+        The voice sometimes adds a noise there, which the checker leaves out when it hears
+        the whole clip. Nothing is cut unless the part kept reads as the whole sentence.
+        """
+        rate = params.framerate
+        length, kept = len(samples), samples
+        # A noise may hold a pause of its own, so the earlier ones are tried too.
+        for start, end in _pauses(samples, rate):
+            if self.transcribe is None or length - end > MAX_STRAY_S * rate:
+                break
+            head = samples[: start + int(CLIP_MARGIN_S * rate)]
+            match, heard = self._check(text, _wav_bytes(head, params))
+            if match.ok and says_it_all(text, heard):
+                kept = head
+        if len(kept) < length:
+            logger.info("Cut %.1fs of stray sound after: %r", (length - len(kept)) / rate, text)
+        return kept
 
     def _check(self, text: str, wav: bytes) -> tuple[Match, str]:
         """Whisper check; an unreachable checker never stops the briefing."""

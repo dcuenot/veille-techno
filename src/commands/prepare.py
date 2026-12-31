@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import fcntl
 import logging
+import re
+import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
 from src.audio.polly import PollyTTS
 from src.audio.probe import mp3_duration
@@ -73,15 +76,33 @@ def collect_all(sources: list[Source], counts: dict[str, int] | None = None) -> 
     return deduped
 
 
-# Voxtral (WAV) comes out much quieter than Polly.
-VOXTRAL_LOUDNESS = "loudnorm=I=-16:TP=-1.5"
+# A voice alone: one channel keeps the whole bitrate, and 24 kHz (what Voxtral produces,
+# and the most Alexa takes) keeps the consonants. The radio chunks keep their own settings.
+BRIEFING_ENCODE_ARGS = ["-ac", "1", "-codec:a", "libmp3lame", "-b:a", "48k", "-ar", "24000"]
+# Voxtral (WAV) comes out much quieter than Polly: one gain for the whole briefing.
+VOXTRAL_TARGET_LUFS = -16.0
+MAX_GAIN_DB = 20.0
+
+
+def voxtral_filters(audio: Path, run: Callable = subprocess.run) -> str:
+    """A constant gain to the target loudness, and a limiter holding the peaks."""
+    result = run(
+        ["ffmpeg", "-nostats", "-i", str(audio), "-af", "ebur128", "-f", "null", "-"],
+        capture_output=True, text=True, timeout=120,
+    )
+    measured = re.findall(r"I:\s+(-?\d+(?:\.\d+)?) LUFS", result.stderr)
+    if result.returncode != 0 or not measured:
+        raise RuntimeError(f"ffmpeg could not measure the loudness of {audio.name}")
+    gain = min(VOXTRAL_TARGET_LUFS - float(measured[-1]), MAX_GAIN_DB)
+    return f"highpass=f=60,volume={gain:.1f}dB,alimiter=limit=0.84:level=false"
 
 
 def to_alexa_chunks(audio: Path) -> list[Path]:
     """Alexa-sized MP3 chunks, cut at the pauses between sentences."""
     if audio.suffix == ".wav":
-        return split_at_pauses(audio, filters=VOXTRAL_LOUDNESS)
-    return split_at_pauses(audio, filters="anull", fade=False)  # Polly ends on its last word
+        return split_at_pauses(audio, filters=voxtral_filters(audio), encode=BRIEFING_ENCODE_ARGS)
+    # Polly ends on its last word.
+    return split_at_pauses(audio, filters="anull", fade=False, encode=BRIEFING_ENCODE_ARGS)
 
 
 def _told(articles: list[Article], segments: list[BriefingSegment]) -> list[Article]:

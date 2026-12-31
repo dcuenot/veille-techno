@@ -378,3 +378,85 @@ def test_the_speech_request_carries_the_timeout(monkeypatch):
     voxtral.fetch_speech("http://vps", "v", "t", 7)
 
     assert post.call_args.kwargs["timeout"] == (7, 7)
+
+
+def _speech(*parts: tuple[float, int], rate: int = 24000) -> bytes:
+    """WAV made of (seconds, amplitude) stretches."""
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        for seconds, amplitude in parts:
+            out.writeframes(amplitude.to_bytes(2, "little") * int(seconds * rate))
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("text", "before_the_pause", "kept"),
+    [
+        # the sentence is complete before the pause: what follows is not in it
+        ("Dans l'essentiel aujourd'hui, la tempête Eric.", "Dans l'essentiel aujourd'hui, la tempête Eric.", 2.0),
+        # the words after the comma are still to come: they stay
+        ("Dans l'essentiel aujourd'hui, la tempête Eric.", "Dans l'essentiel aujourd'hui,", 3.5),
+        ("Il a répondu à la question sans hésiter, non.", "Il a répondu à la question sans hésiter,", 3.5),
+        ("Elle a dit que la réponse était oui, oui.", "Elle a dit que la réponse était oui,", 3.5),
+    ],
+)
+def test_sound_after_a_pause_is_cut_only_when_the_sentence_is_complete(
+    tmp_path: Path, text: str, before_the_pause: str, kept: float,
+):
+    clip = _speech((2.0, 1000), (0.5, 0), (1.0, 1000))
+
+    def transcribe(wav: bytes):
+        return _tokens(before_the_pause if _wav_seconds(wav) < 3 else text)
+
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=lambda *_: clip, transcribe=transcribe)
+    path = engine.synthesize([BriefingSegment("a", text)], "t", 3600)
+
+    assert _seconds(path) == pytest.approx(kept + voxtral.SEGMENT_PAUSE_S, abs=0.15)
+
+
+def test_a_noise_with_a_pause_of_its_own_is_cut_whole(tmp_path: Path):
+    text = "C'est la fin de ce dernier briefing de l'année."
+    clip = _speech((2.0, 1000), (0.5, 0), (0.6, 1000), (0.4, 0), (0.6, 1000))
+
+    def transcribe(wav: bytes):
+        # with the first burst still in it, the head does not end like the sentence
+        return _tokens(text + " D'accord." if 2.5 < _wav_seconds(wav) < 3.5 else text)
+
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=lambda *_: clip, transcribe=transcribe)
+    path = engine.synthesize([BriefingSegment("a", text)], "t", 3600)
+
+    assert _seconds(path) == pytest.approx(2.0 + voxtral.SEGMENT_PAUSE_S, abs=0.15)
+
+
+@pytest.mark.parametrize(
+    ("heard", "complete"),
+    [
+        ("Il a répondu sans hésiter, non.", True),
+        ("Il a répondu sans hésiter,", False),  # too short
+        ("Il a répondu sans hésiter, oui oui.", False),  # ends otherwise
+    ],
+)
+def test_a_sentence_is_complete_only_with_its_length_and_its_ending(heard: str, complete: bool):
+    assert voxtral.says_it_all("Il a répondu sans hésiter, non.", heard) is complete
+
+
+def test_a_long_stretch_after_a_pause_is_not_even_checked(tmp_path: Path):
+    calls: list[float] = []
+
+    def transcribe(wav: bytes):
+        calls.append(_wav_seconds(wav))
+        return _tokens("Une phrase de taille normale pour le test.")
+
+    clip = _speech((1.0, 1000), (0.5, 0), (3.0, 1000))
+    engine = voxtral.VoxtralTTS("http://vps", "fr_female", tmp_path, fetch=lambda *_: clip, transcribe=transcribe)
+    engine.synthesize([BriefingSegment("a", "Une phrase de taille normale pour le test.")], "t", 3600)
+
+    assert len(calls) == 1
+
+
+def _wav_seconds(data: bytes) -> float:
+    with wave.open(io.BytesIO(data)) as clip:
+        return clip.getnframes() / clip.getframerate()

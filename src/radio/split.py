@@ -93,6 +93,7 @@ def split_at_pauses(
     levels_of: Callable[[Path], list[float]] = _levels,
     filters: str = GAIN_FILTER,
     fade: bool = True,
+    encode: list[str] = ALEXA_ENCODE_ARGS,
 ) -> list[Path]:
     """Encode raw into Alexa chunks cut at pauses; return chunk paths in order.
 
@@ -113,7 +114,7 @@ def split_at_pauses(
         # offset is relative to the chunk, not to the raw recording).
         cmd = ["ffmpeg", "-y", "-v", "error",
                "-ss", f"{start:.3f}", "-to", f"{stop:.3f}", "-i", str(raw),
-               "-map", "0:a", "-map_metadata", "-1", "-af", chain, *ALEXA_ENCODE_ARGS, str(chunk)]
+               "-map", "0:a", "-map_metadata", "-1", "-af", chain, *encode, str(chunk)]
         result = run(cmd, capture_output=True, text=True, timeout=120)
         if result.returncode != 0:
             raise RuntimeError(f"ffmpeg split failed for chunk {i + 1}: {result.stderr}")

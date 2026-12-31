@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 1.8.0
+
+- Son du briefing moins étouffé : MP3 en 24 kHz mono, avec un gain constant et un limiteur.
+- Les bruits ajoutés par la voix après une pause, en fin de phrase, sont coupés.
+
 ## 1.7.2
 
 - Une phrase dont le début est avalé ou déformé est refaite.
